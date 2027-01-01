@@ -91,7 +91,7 @@ export async function generateProjectFiles(prompt: string, projectContext?: Proj
     );
   }
 
-  const wantsAndroid = /\\bandroid\\b|\\bapk\\b/i.test(prompt) || /android/i.test(projectContext?.platform || "");
+  const wantsAndroid = /\bandroid\b|\bapk\b/i.test(prompt) || /android/i.test(projectContext?.platform || "");
   const androidBuildContract = wantsAndroid ? [
     "AppForge Android build contract: JDK 17, Android SDK 35, Android Gradle Plugin 8.6.1 and system Gradle 8.7 are available in the build image.",
     "For new Android projects, generate settings.gradle.kts, root build.gradle.kts, app/build.gradle.kts, app/src/main/AndroidManifest.xml, Java source files and XML resources as needed.",
