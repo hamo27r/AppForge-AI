@@ -119,3 +119,62 @@ test("provider status reports safe configuration source without exposing credent
     });
   }
 });
+
+
+test("a named provider profile overrides shared credentials for its selected agent", withProvider(async () => {
+  const keys = [
+    "APPFORGE_AI_PLANNER_PROFILE",
+    "APPFORGE_PROVIDER_FAST_PLANNER_BASE_URL",
+    "APPFORGE_PROVIDER_FAST_PLANNER_API_KEY",
+    "APPFORGE_PROVIDER_FAST_PLANNER_MODEL"
+  ] as const;
+  const previous = keys.map(key => process.env[key]);
+  let capturedUrl = "";
+  let capturedAuthorization = "";
+  let capturedModel = "";
+  try {
+    process.env.APPFORGE_AI_PLANNER_PROFILE = "fast_planner";
+    process.env.APPFORGE_PROVIDER_FAST_PLANNER_BASE_URL = "https://fast.example/v1/";
+    process.env.APPFORGE_PROVIDER_FAST_PLANNER_API_KEY = "profile-secret";
+    process.env.APPFORGE_PROVIDER_FAST_PLANNER_MODEL = "fast-planner-v2";
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedAuthorization = new Headers(init?.headers).get("authorization") || "";
+      capturedModel = (JSON.parse(String(init?.body)) as { model: string }).model;
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ steps: ["Use profile"], risks: [] }) } }] }), { status: 200 });
+    }) as typeof fetch;
+    await createProjectPlan("Create a small web app");
+    assert.equal(capturedUrl, "https://fast.example/v1/chat/completions");
+    assert.equal(capturedAuthorization, "Bearer profile-secret");
+    assert.equal(capturedModel, "fast-planner-v2");
+    const status = getAiProviderStatus();
+    assert.deepEqual(status.agents.planner, {
+      configured: true, model: "fast-planner-v2", configurationSource: "profile", profile: "fast_planner"
+    });
+    assert.equal(JSON.stringify(status).includes("profile-secret"), false);
+  } finally {
+    keys.forEach((key, index) => {
+      if (previous[index] === undefined) delete process.env[key];
+      else process.env[key] = previous[index];
+    });
+  }
+}));
+
+test("an explicitly selected incomplete profile fails closed instead of falling back to shared credentials", withProvider(async () => {
+  const previousProfile = process.env.APPFORGE_AI_PLANNER_PROFILE;
+  const previousKey = process.env.APPFORGE_PROVIDER_MISSING_PROFILE_API_KEY;
+  const previousModel = process.env.APPFORGE_PROVIDER_MISSING_PROFILE_MODEL;
+  try {
+    process.env.APPFORGE_AI_PLANNER_PROFILE = "missing_profile";
+    delete process.env.APPFORGE_PROVIDER_MISSING_PROFILE_API_KEY;
+    delete process.env.APPFORGE_PROVIDER_MISSING_PROFILE_MODEL;
+    await assert.rejects(() => createProjectPlan("Create a small web app"), /profile "missing_profile".*incomplete/i);
+  } finally {
+    if (previousProfile === undefined) delete process.env.APPFORGE_AI_PLANNER_PROFILE;
+    else process.env.APPFORGE_AI_PLANNER_PROFILE = previousProfile;
+    if (previousKey === undefined) delete process.env.APPFORGE_PROVIDER_MISSING_PROFILE_API_KEY;
+    else process.env.APPFORGE_PROVIDER_MISSING_PROFILE_API_KEY = previousKey;
+    if (previousModel === undefined) delete process.env.APPFORGE_PROVIDER_MISSING_PROFILE_MODEL;
+    else process.env.APPFORGE_PROVIDER_MISSING_PROFILE_MODEL = previousModel;
+  }
+}));
