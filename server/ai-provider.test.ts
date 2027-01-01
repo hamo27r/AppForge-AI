@@ -39,7 +39,7 @@ test("generateProjectFiles uses the exact approved plan and skips a second plann
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
     const body = JSON.parse(String(init?.body)) as { messages: Array<{ content: string }> };
     const system = body.messages[0]?.content || "";
-    const role = system.match(/You are the (\\w+) agent/)?.[1] || "unknown";
+    const role = system.match(/You are the (\w+) agent/)?.[1] || "unknown";
     roles.push(role);
     const result = role === "Implementer"
       ? { files: [{ path: "README.md", content: "# AppForge test project" }] }
