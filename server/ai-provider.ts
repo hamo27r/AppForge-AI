@@ -19,7 +19,7 @@ export class ProviderConfigurationError extends Error {
 export async function generateProjectFiles(prompt: string, projectContext?: ProjectContext): Promise<GeneratedFile[]> {
   const apiKey = process.env.APPFORGE_AI_API_KEY;
   const model = process.env.APPFORGE_AI_MODEL;
-  const baseUrl = (process.env.APPFORGE_AI_BASE_URL || "https://api.openai.com/v1").replace(/\\/+$/, "");
+  const baseUrl = (process.env.APPFORGE_AI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
   if (!apiKey || !model) {
     throw new ProviderConfigurationError(
       "AI provider is not configured. Set APPFORGE_AI_API_KEY and APPFORGE_AI_MODEL on the server; never put credentials in the browser or Git repository."
