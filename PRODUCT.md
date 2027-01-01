@@ -78,3 +78,56 @@ The first repository worker is deliberately limited to durable project-brief gen
 - Background engine: durable queue, worker pool, cancellation, retries, logs and notifications.
 - Execution: sandboxed builds, tests, artifacts and platform-specific pipelines.
 - Productization: auth, encrypted credentials, sync, templates and hosted workers.
+
+
+## Advanced capabilities — approved product direction
+
+These capabilities are part of the intended AppForge-AI product. They are not considered implemented until their acceptance checks pass in a real build.
+
+### 1. Persistent project memory
+Each project has a versioned, editable memory containing:
+- Architecture overview, directory map and important entry points.
+- Frameworks, dependencies, scripts and supported target platforms.
+- Coding conventions, design tokens and product requirements.
+- Decisions, rejected approaches, known issues and unresolved questions.
+- Links to the commits, files and build logs that support each fact.
+
+**Acceptance checks:** memory can be inspected and edited; updates are tied to a project revision; the agent can retrieve relevant facts without leaking information between projects; users can delete or rebuild derived memory.
+
+### 2. Autonomous background build teams
+A project can run a coordinated workflow with specialist roles:
+- Planner breaks a request into bounded tasks and dependencies.
+- Implementer edits project files in an isolated workspace.
+- Reviewer inspects diffs, architecture and security-sensitive changes.
+- Tester runs checks and reports reproducible failures.
+- Repair agent proposes targeted fixes and reruns the relevant checks.
+
+**Acceptance checks:** jobs persist across browser closure and worker restart; each role has explicit tool permissions; every file change is recorded; parallel tasks cannot silently overwrite one another; the user can pause, resume, cancel, retry and inspect each job; approval gates are enforced.
+
+### 3. Build checkpoints and replay
+Save checkpoints before and after meaningful changes, including source revision, task input, model/provider metadata, tool calls, logs and generated artifacts. Users can replay a task from a checkpoint in a new workspace and compare the resulting diff without overwriting the original project.
+
+### 4. Cross-platform quality and parity
+Maintain a platform matrix for Android, iOS, web and desktop. Track which features, tests and build targets are supported. When a shared feature changes, run relevant platform checks and show regressions separately. Do not claim parity when a target has not been built and tested.
+
+### 5. Visual-to-code workflow
+For supported web previews, allow selecting a visible component, identifying its source location and requesting a change. Show the proposed code diff and preview before applying it. Preserve responsive behavior and accessibility checks.
+
+### 6. Model evaluation and routing
+Maintain a provider-neutral model registry. Route planning, coding, vision, review and debugging tasks based on declared capabilities and user-selected preferences. Offer side-by-side evaluation on the same bounded task with quality rubric, latency, token usage and estimated cost. Never switch to a paid provider without the user's configured permission.
+
+### 7. Reproducible delivery and handoff
+Generate a handoff bundle containing source code, dependency lockfiles, setup instructions, environment-variable template without secret values, test/build report, artifact checksums and known limitations. Publishing and store submission remain explicit user-controlled actions.
+
+### 8. Notifications and approvals
+Provide in-app notifications and optional external notifications for job completion, failures, requested input and approval gates. Approval requests must identify the exact action, files, permissions, estimated cost and potential impact.
+
+## Delivery acceptance gates
+
+A milestone is complete only when its behavior is implemented, tested and documented:
+- **Background jobs:** persistence, restart recovery, cancellation semantics, retry policy, logs and job ownership tests.
+- **AI agent:** real provider adapter, streaming output, tool-call audit log, model attribution and secret-safe configuration.
+- **Editor:** actual file read/write, syntax-aware editing, diff review, undo/restore and project isolation.
+- **Execution:** sandboxed test/build worker with CPU, memory, time and network restrictions.
+- **Cross-platform:** at least one reproducible build/test pipeline per supported target before claiming support.
+- **Release:** verified artifacts, checksums, version metadata and documented signing handled outside source control.
