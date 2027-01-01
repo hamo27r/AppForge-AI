@@ -106,8 +106,30 @@ async function askAgent<T>(
 
 type AgentRole = "Planner" | "Implementer" | "Reviewer" | "Repair";
 
-function getAgentConfig(role: AgentRole) {
+type AgentProviderConfig = { baseUrl: string; apiKey: string; model: string; profile?: string };
+
+function getAgentConfig(role: AgentRole): AgentProviderConfig {
   const prefix = `APPFORGE_AI_${role.toUpperCase()}`;
+  const selectedProfile = process.env[`${prefix}_PROFILE`]?.trim();
+  if (selectedProfile) {
+    if (!/^[a-zA-Z0-9_]{1,40}$/.test(selectedProfile)) {
+      throw new ProviderConfigurationError(`Invalid provider profile name for ${role}. Use 1–40 letters, numbers or underscores.`);
+    }
+    const profile = selectedProfile.toUpperCase();
+    const profilePrefix = `APPFORGE_PROVIDER_${profile}`;
+    const apiKey = process.env[`${profilePrefix}_API_KEY`];
+    const model = process.env[`${profilePrefix}_MODEL`];
+    if (!apiKey || !model) {
+      throw new ProviderConfigurationError(
+        `Provider profile "${selectedProfile}" for ${role} is incomplete. Set ${profilePrefix}_API_KEY and ${profilePrefix}_MODEL on the worker host.`
+      );
+    }
+    return {
+      baseUrl: (process.env[`${profilePrefix}_BASE_URL`] || "https://api.openai.com/v1").replace(/\/+$/, ""),
+      apiKey, model, profile: selectedProfile
+    };
+  }
+
   const config = {
     baseUrl: (process.env[`${prefix}_BASE_URL`] || process.env.APPFORGE_AI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, ""),
     apiKey: process.env[`${prefix}_API_KEY`] || process.env.APPFORGE_AI_API_KEY,
@@ -115,10 +137,10 @@ function getAgentConfig(role: AgentRole) {
   };
   if (!config.apiKey || !config.model) {
     throw new ProviderConfigurationError(
-      `AI provider for ${role} is not configured. Set APPFORGE_AI_${role.toUpperCase()}_API_KEY and APPFORGE_AI_${role.toUpperCase()}_MODEL, or use the shared APPFORGE_AI_API_KEY and APPFORGE_AI_MODEL settings.`
+      `AI provider for ${role} is not configured. Set APPFORGE_AI_${role.toUpperCase()}_API_KEY and APPFORGE_AI_${role.toUpperCase()}_MODEL, or use a named profile via APPFORGE_AI_${role.toUpperCase()}_PROFILE.`
     );
   }
-  return config as { baseUrl: string; apiKey: string; model: string };
+  return config as AgentProviderConfig;
 }
 
 async function askRoleAgent<T>(
@@ -132,6 +154,16 @@ export function getAiProviderStatus() {
   const roles: AgentRole[] = ["Planner", "Implementer", "Reviewer", "Repair"];
   const agents = Object.fromEntries(roles.map(role => {
     const prefix = `APPFORGE_AI_${role.toUpperCase()}`;
+    const profile = process.env[`${prefix}_PROFILE`]?.trim() || null;
+    if (profile) {
+      if (!/^[a-zA-Z0-9_]{1,40}$/.test(profile)) {
+        return [role.toLowerCase(), { configured: false, model: null, configurationSource: "profile", profile }];
+      }
+      const profilePrefix = `APPFORGE_PROVIDER_${profile.toUpperCase()}`;
+      const model = process.env[`${profilePrefix}_MODEL`] || null;
+      const configured = Boolean(process.env[`${profilePrefix}_API_KEY`] && model);
+      return [role.toLowerCase(), { configured, model, configurationSource: "profile", profile }];
+    }
     const roleKey = process.env[`${prefix}_API_KEY`];
     const sharedKey = process.env.APPFORGE_AI_API_KEY;
     const roleModel = process.env[`${prefix}_MODEL`];
@@ -140,7 +172,7 @@ export function getAiProviderStatus() {
     const configurationSource = roleKey || roleModel
       ? "role-specific"
       : sharedKey || process.env.APPFORGE_AI_MODEL ? "shared" : "missing";
-    return [role.toLowerCase(), { configured, model, configurationSource }];
+    return [role.toLowerCase(), { configured, model, configurationSource, profile: null }];
   }));
   return {
     configured: roles.every(role => agents[role.toLowerCase() as keyof typeof agents].configured),
