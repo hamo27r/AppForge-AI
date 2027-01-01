@@ -10,7 +10,8 @@
     "typecheck": "tsc -b --pretty",
     "preview": "vite preview",
     "typecheck:server": "tsc --noEmit --target ES2022 --module NodeNext --moduleResolution NodeNext --allowImportingTsExtensions --strict --skipLibCheck --types node server/index.ts server/ai-provider.ts server/sandbox.ts server/build-worker.ts",
-    "build:project": "tsx server/build-worker.ts"
+    "build:project": "tsx server/build-worker.ts",
+    "test": "tsx --test server/*.test.ts"
   },
   "dependencies": {
     "lucide-react": "^0.468.0",
