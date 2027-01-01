@@ -91,6 +91,27 @@ APPFORGE_AI_REPAIR_API_KEY=repair-secret
 APPFORGE_AI_REPAIR_MODEL=repair-model
 ```
 
+### Named provider profiles
+
+You can define reusable provider profiles once and assign each agent to one. Profile credentials remain exclusively in the worker environment:
+
+```bash
+APPFORGE_PROVIDER_FAST_BASE_URL=https://api.openai.com/v1
+APPFORGE_PROVIDER_FAST_API_KEY=profile-secret
+APPFORGE_PROVIDER_FAST_MODEL=fast-model
+
+APPFORGE_PROVIDER_REASONING_BASE_URL=https://api.openai.com/v1
+APPFORGE_PROVIDER_REASONING_API_KEY=another-secret
+APPFORGE_PROVIDER_REASONING_MODEL=reasoning-model
+
+APPFORGE_AI_PLANNER_PROFILE=reasoning
+APPFORGE_AI_IMPLEMENTER_PROFILE=fast
+APPFORGE_AI_REVIEWER_PROFILE=reasoning
+APPFORGE_AI_REPAIR_PROFILE=fast
+```
+
+Profile names use letters, numbers and underscores. When an agent selects a named profile, that profile takes precedence over the agent's direct settings and shared defaults. A selected but incomplete profile fails closed instead of silently using another credential. Omit the agent's `_PROFILE` variable to use the existing role-specific/shared fallback behavior. The Settings panel reports the selected profile name and readiness, never its secret.
+
 For any role, an omitted role-specific value falls back to the shared `APPFORGE_AI_BASE_URL`, `APPFORGE_AI_API_KEY` and `APPFORGE_AI_MODEL`. The health endpoint reports each role's configured model name and readiness, but never returns API keys.
 
 ## Background execution and recovery
