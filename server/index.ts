@@ -308,13 +308,13 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url || "/", "http://127.0.0.1:4174");
   if (url.pathname === "/api/health" && req.method === "GET") return send(res, 200, { ok: true, worker: "online", aiProviderConfigured: Boolean(process.env.APPFORGE_AI_API_KEY && process.env.APPFORGE_AI_MODEL), model: process.env.APPFORGE_AI_MODEL || null });
 
-  const artifactListMatch = url.pathname.match(/^\\/api\\/jobs\\/([a-f0-9-]+)\\/artifacts$/i);
+  const artifactListMatch = url.pathname.match(/^\/api\/jobs\/([a-f0-9-]+)\/artifacts$/i);
   if (artifactListMatch && req.method === "GET") {
     const job = jobs.find(item => item.id === artifactListMatch[1]);
     if (!job) return send(res, 404, { error: "Job not found." });
     return send(res, 200, { artifacts: (job.artifacts ?? []).map((artifact, index) => ({ name: artifact.name, url: `/api/jobs/${job.id}/artifacts/${index}` })) });
   }
-  const artifactDownloadMatch = url.pathname.match(/^\\/api\\/jobs\\/([a-f0-9-]+)\\/artifacts\\/(\\d+)$/i);
+  const artifactDownloadMatch = url.pathname.match(/^\/api\/jobs\/([a-f0-9-]+)\/artifacts\/(\d+)$/i);
   if (artifactDownloadMatch && req.method === "GET") {
     const job = jobs.find(item => item.id === artifactDownloadMatch[1]);
     const artifact = job?.artifacts?.[Number(artifactDownloadMatch[2])];
