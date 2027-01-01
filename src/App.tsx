@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import InteractionLibrary from "./interaction-library";
 import {
   Activity, ArrowUpRight, Bot, Boxes, Braces, Check, ChevronDown, Pause, Play, Ban, RotateCcw,
   CircleHelp, Clock3, Code2, Command, Cpu, FileCode2, Folder,
@@ -25,6 +26,7 @@ const nav = [
   { label: "AI builder", icon: Sparkles },
   { label: "Code studio", icon: Code2 },
   { label: "Background jobs", icon: Workflow },
+  { label: "Interaction library", icon: WandSparkles },
 ];
 
 function App() {
@@ -314,6 +316,7 @@ function App() {
             <div className="prompt-hints"><span>TRY:</span><button onClick={() => setPrompt("Create a responsive portfolio website with a project gallery and contact form.")}>Portfolio website</button><button onClick={() => setPrompt("Create an Android and iOS task manager with offline-first sync.")}>Mobile task manager</button><button onClick={() => setPrompt("Create an AI assistant dashboard with chat, files, and usage analytics.")}>AI dashboard</button></div>
           </section>
 
+          {active === "Interaction library" && <InteractionLibrary onAddToPrompt={text => { setPrompt(current => current.trim() ? `${current.trim()}\\n\\n${text}` : text); setActive("AI builder"); setNotice("Selected interaction patterns were added to your build brief. Review the brief before submitting."); }} />}
           {active === "Settings" && <section className="workspace-panel provider-settings">
             <div className="workspace-panel-head"><div><span className="eyebrow">MODEL ROUTER</span><h2>AI provider settings</h2><p>Provider credentials stay on the worker host. This panel reports readiness and real request performance without exposing secrets.</p></div><span className={providerReady ? "job-state running" : "job-state"}>{providerReady ? "CONNECTED" : "SETUP REQUIRED"}</span></div>
             <div className="agent-grid">{["planner", "implementer", "reviewer", "repair"].map(role => {
