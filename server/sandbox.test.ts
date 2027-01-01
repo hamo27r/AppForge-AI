@@ -103,7 +103,6 @@ test("runs Android builds offline with a per-project Gradle cache", async () => 
   await withMockDocker(async (root, argsFile) => {
     const project = join(root, "android-project");
     await mkdir(join(project, "app"), { recursive: true });
-    await writeFile(join(project, "gradlew"), "#!/bin/sh\n");
     await mkdir(join(project, "gradle", "wrapper"), { recursive: true });
     await writeFile(join(project, "gradle", "wrapper", "gradle-wrapper.properties"), "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.7-bin.zip\n");
     await writeFile(join(project, "settings.gradle.kts"), 'rootProject.name = "Demo"\n');
@@ -120,6 +119,7 @@ test("runs Android builds offline with a per-project Gradle cache", async () => 
       assert.match(args, /assembleDebug/);
       assert.ok(args.includes("/gradle-cache"));
       assert.ok(args.includes("cp -a /opt/appforge-gradle-seed"));
+      assert.ok(args.includes("gradle --offline --no-daemon --stacktrace assembleDebug"));
     } finally {
       if (previousImage === undefined) delete process.env.APPFORGE_ANDROID_SANDBOX_IMAGE;
       else process.env.APPFORGE_ANDROID_SANDBOX_IMAGE = previousImage;
