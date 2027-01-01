@@ -390,20 +390,6 @@ const server = createServer(async (req, res) => {
       return send(res, 202, { job });
     } catch (error) { return send(res, 400, { error: error instanceof Error ? error.message : "Invalid request" }); }
   }
-    try {
-      const body = await readBody(req);
-      const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
-      if (!prompt || prompt.length > 10_000) return send(res, 400, { error: "Prompt must contain 1–10,000 characters." });
-      const projectId = typeof body.projectId === "string" ? body.projectId : undefined;
-      if (projectId && !projects.some(project => project.id === projectId)) return send(res, 404, { error: "Target project not found." });
-      const job: Job = { id: randomUUID(), prompt, taskType: "generate", projectId, status: "queued", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), attempts: 0, logs: [] };
-      log(job, "Request accepted and persisted in the background queue.");
-      jobs.unshift(job);
-      await persistJobs();
-      void runWorker();
-      return send(res, 202, { job });
-    } catch (error) { return send(res, 400, { error: error instanceof Error ? error.message : "Invalid request" }); }
-  }
   const jobAction = url.pathname.match(/^\/api\/jobs\/([a-f0-9-]+)\/(pause|resume|cancel|retry)$/i);
   if (jobAction && req.method === "POST") {
     const job = jobs.find(item => item.id === jobAction[1]);
