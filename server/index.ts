@@ -151,7 +151,7 @@ const server = createServer(async (req, res) => {
       return send(res, 202, { job });
     } catch (error) { return send(res, 400, { error: error instanceof Error ? error.message : "Invalid request" }); }
   }
-  const jobAction = url.pathname.match(/^\\/api\\/jobs\\/([a-f0-9-]+)\\/(pause|resume|cancel|retry)$/i);
+  const jobAction = url.pathname.match(/^\/api\/jobs\/([a-f0-9-]+)\/(pause|resume|cancel|retry)$/i);
   if (jobAction && req.method === "POST") {
     const job = jobs.find(item => item.id === jobAction[1]);
     if (!job) return send(res, 404, { error: "Job not found" });
@@ -182,7 +182,7 @@ const server = createServer(async (req, res) => {
       return send(res, 201, { project });
     } catch (error) { return send(res, 400, { error: error instanceof Error ? error.message : "Could not create project" }); }
   }
-  const filesMatch = url.pathname.match(/^\\/api\\/projects\\/([a-f0-9-]+)\\/files$/i);
+  const filesMatch = url.pathname.match(/^\/api\/projects\/([a-f0-9-]+)\/files$/i);
   if (filesMatch && req.method === "GET") {
     try {
       const root = safeProjectPath(filesMatch[1], "");
@@ -190,7 +190,7 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { files: await listFiles(root, root) });
     } catch (error) { return send(res, 404, { error: error instanceof Error ? error.message : "Project not found" }); }
   }
-  const fileMatch = url.pathname.match(/^\\/api\\/projects\\/([a-f0-9-]+)\\/file$/i);
+  const fileMatch = url.pathname.match(/^\/api\/projects\/([a-f0-9-]+)\/file$/i);
   if (fileMatch && (req.method === "GET" || req.method === "PUT")) {
     try {
       const projectId = fileMatch[1];
