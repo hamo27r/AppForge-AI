@@ -104,6 +104,8 @@ test("runs Android builds offline with a per-project Gradle cache", async () => 
     const project = join(root, "android-project");
     await mkdir(join(project, "app"), { recursive: true });
     await writeFile(join(project, "gradlew"), "#!/bin/sh\n");
+    await mkdir(join(project, "gradle", "wrapper"), { recursive: true });
+    await writeFile(join(project, "gradle", "wrapper", "gradle-wrapper.properties"), "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.7-bin.zip\\n");
     await writeFile(join(project, "settings.gradle.kts"), 'rootProject.name = "Demo"\n');
     await writeFile(join(project, "app", "build.gradle.kts"), 'plugins { id("com.android.application") }\n');
     const previousImage = process.env.APPFORGE_ANDROID_SANDBOX_IMAGE;
@@ -121,5 +123,19 @@ test("runs Android builds offline with a per-project Gradle cache", async () => 
       if (previousImage === undefined) delete process.env.APPFORGE_ANDROID_SANDBOX_IMAGE;
       else process.env.APPFORGE_ANDROID_SANDBOX_IMAGE = previousImage;
     }
+  });
+});
+
+
+test("rejects Android projects whose Gradle wrapper does not match the pinned image", async () => {
+  await withMockDocker(async root => {
+    const project = join(root, "android-project");
+    await mkdir(join(project, "app"), { recursive: true });
+    await mkdir(join(project, "gradle", "wrapper"), { recursive: true });
+    await writeFile(join(project, "gradlew"), "#!/bin/sh\\n");
+    await writeFile(join(project, "settings.gradle.kts"), 'rootProject.name = "Demo"\\n');
+    await writeFile(join(project, "app", "build.gradle.kts"), 'plugins { id("com.android.application") }\\n');
+    await writeFile(join(project, "gradle", "wrapper", "gradle-wrapper.properties"), "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.9-bin.zip\\n");
+    await assert.rejects(runSandboxedBuild(project), /supports Gradle Wrapper 8.7 only/);
   });
 });
