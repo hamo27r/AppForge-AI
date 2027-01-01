@@ -84,18 +84,18 @@ function validateFiles(value: unknown): GeneratedFile[] {
 export async function createProjectPlan(prompt: string, projectContext?: ProjectContext, signal?: AbortSignal): Promise<ImplementationPlan> {
   const apiKey = process.env.APPFORGE_AI_API_KEY;
   const model = process.env.APPFORGE_AI_MODEL;
-  const baseUrl = (process.env.APPFORGE_AI_BASE_URL || "https://api.openai.com/v1").replace(/\\/+$/, "");
+  const baseUrl = (process.env.APPFORGE_AI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
   if (!apiKey || !model) {
     throw new ProviderConfigurationError("AI provider is not configured. Set APPFORGE_AI_API_KEY and APPFORGE_AI_MODEL on the server.");
   }
-  const wantsAndroid = /\\bandroid\\b|\\bapk\\b/i.test(prompt) || /android/i.test(projectContext?.platform || "");
+  const wantsAndroid = /\bandroid\b|\bapk\b/i.test(prompt) || /android/i.test(projectContext?.platform || "");
   const androidContract = wantsAndroid ? [
     "Target Android SDK 35, JDK 17, Android Gradle Plugin 8.6.1 and Gradle 8.7.",
     "Prefer Java and built-in Android framework APIs with XML layouts.",
     "Avoid external dependencies unless explicitly requested; dependencies must be pre-cached for offline builds."
   ] : [];
   const context = projectContext
-    ? ["Preserve the existing project identity, architecture, stack and conventions.", ...androidContract, JSON.stringify(projectContext)].join("\\n")
+    ? ["Preserve the existing project identity, architecture, stack and conventions.", ...androidContract, JSON.stringify(projectContext)].join("\n")
     : ["Choose a suitable, simple stack for the request.", ...androidContract].join("\\n");
   const plan = await askAgent<ImplementationPlan>(
     baseUrl, apiKey, model, "Planner",
