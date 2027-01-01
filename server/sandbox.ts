@@ -54,7 +54,7 @@ export async function runSandboxedBuild(projectRoot: string, signal?: AbortSigna
       throw new Error("Android build detected, but APPFORGE_ANDROID_SANDBOX_IMAGE is not configured. Set it to a trusted image containing Android SDK, Java, Gradle wrapper support, and the project's offline dependency cache.");
     }
     const wrapperProperties = await readFile(resolve(root, "gradle/wrapper/gradle-wrapper.properties"), "utf8").catch(() => "");
-    const wrapperVersion = wrapperProperties.match(/gradle-([0-9]+\\.[0-9]+(?:\\.[0-9]+)?)-(?:bin|all)\\.zip/)?.[1];
+    const wrapperVersion = wrapperProperties.match(/gradle-([0-9]+\.[0-9]+(?:\.[0-9]+)?)-(?:bin|all)\.zip/)?.[1];
     if (wrapperVersion !== "8.7") {
       throw new Error(`The bundled Android sandbox currently supports Gradle Wrapper 8.7 only; this project declares ${wrapperVersion || "an unknown version"}. Use a matching build image before building this project.`);
     }
