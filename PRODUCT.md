@@ -131,3 +131,20 @@ A milestone is complete only when its behavior is implemented, tested and docume
 - **Execution:** sandboxed test/build worker with CPU, memory, time and network restrictions.
 - **Cross-platform:** at least one reproducible build/test pipeline per supported target before claiming support.
 - **Release:** verified artifacts, checksums, version metadata and documented signing handled outside source control.
+
+
+## Interaction pattern library
+
+AppForge provides a reusable catalog of ten interaction patterns that users can preview and opt into when drafting an application:
+1. Toggle squash — tactile toggle feedback.
+2. Hold to confirm — deliberate press-and-hold confirmation.
+3. Magnetic button — pointer-attracted button motion.
+4. Tab pill glide — animated active-tab indicator.
+5. Skeleton handoff — skeleton-to-content loading transition.
+6. Button to progress — action-to-progress-to-success state transition.
+7. Origin-aware menu — menu expansion from its trigger origin.
+8. Search expand — compact-to-expanded search interaction.
+9. Velocity tilt — pointer-velocity-aware surface tilt.
+10. Liquid heart — animated favorite/like feedback.
+
+The library must provide working, accessible demos, opt-in selection, and a clear way to add the chosen patterns to the AI build brief. Implementations must respect reduced-motion preferences, support touch layouts, and avoid using motion as the only way to communicate state. The generated application must implement only the selected patterns and verify them in its own target environment.
