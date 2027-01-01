@@ -10,6 +10,7 @@ export type ProjectContext = {
     decisions: string[];
     knownIssues: string[];
   };
+  files?: Array<{ path: string; content: string }>;
 };
 
 type ChatPayload = { choices?: Array<{ message?: { content?: string } }> };
@@ -94,6 +95,7 @@ export async function generateProjectFiles(prompt: string, projectContext?: Proj
     ? [
         "Existing project context follows. Preserve its identity and architecture.",
         "Keep changes compatible with its stack and conventions. Avoid unrelated rewrites.",
+        "The files array contains the current project source. Use it to make precise edits and preserve existing behavior.",
         JSON.stringify(projectContext)
       ].join("\n")
     : "New project: choose a suitable, simple stack based on the request.";
