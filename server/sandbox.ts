@@ -1,8 +1,8 @@
 import { spawn } from "node:child_process";
-import { lstat, readFile, unlink } from "node:fs/promises";
+import { lstat, mkdir, readFile, unlink } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { tmpdir } from "node:os";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 
 type PackageManifest = { scripts?: Record<string, string> };
 
@@ -77,9 +77,13 @@ export async function runSandboxedBuild(projectRoot: string, signal?: AbortSigna
   const uid = typeof process.getuid === "function" ? process.getuid() : 1000;
   const gid = typeof process.getgid === "function" ? process.getgid() : 1000;
 
-  const gradleVolume = process.env.APPFORGE_GRADLE_CACHE_VOLUME || "appforge-gradle-cache";
-  if (target !== "node" && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(gradleVolume)) {
-    throw new Error("APPFORGE_GRADLE_CACHE_VOLUME must be a valid Docker volume name.");
+  let gradleCacheDir = "";
+  if (target !== "node") {
+    const cacheKey = createHash("sha256").update(root).digest("hex").slice(0, 20);
+    gradleCacheDir = resolve(process.cwd(), ".appforge", "gradle-cache", cacheKey);
+    await mkdir(gradleCacheDir, { recursive: true });
+    const cacheInfo = await lstat(gradleCacheDir);
+    if (!cacheInfo.isDirectory() || cacheInfo.isSymbolicLink()) throw new Error("Gradle cache path must be a regular directory.");
   }
   const cidFile = join(tmpdir(), `appforge-${randomUUID()}.cid`);
   const args = [
@@ -87,7 +91,7 @@ export async function runSandboxedBuild(projectRoot: string, signal?: AbortSigna
     ...resources,
     "--security-opt", "no-new-privileges",
     "--cap-drop", "ALL", "--read-only",
-    ...(target === "node" ? [] : ["-v", `${gradleVolume}:/gradle-cache`]),
+    ...(target === "node" ? [] : ["-v", `${gradleCacheDir}:/gradle-cache:rw`]),
     "--user", `${uid}:${gid}`,
     "-v", `${root}:/workspace:rw`, "-w", "/workspace",
     image, "sh", "-lc", command
