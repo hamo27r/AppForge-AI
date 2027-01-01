@@ -33,6 +33,13 @@ test("createProjectPlan returns a validated plan without generating source files
   assert.equal(calls, 1);
 }));
 
+test("createProjectPlan rejects malformed or empty plans", withProvider(async () => {
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    choices: [{ message: { content: JSON.stringify({ steps: [], risks: "not-an-array" }) } }]
+  }), { status: 200 })) as typeof fetch;
+  await assert.rejects(() => createProjectPlan("Build a small app"), /invalid implementation plan/i);
+}));
+
 test("generateProjectFiles uses the exact approved plan and skips a second planning call", withProvider(async () => {
   const approvedPlan: ImplementationPlan = { steps: ["Create README and app entry point"], risks: [] };
   const roles: string[] = [];
