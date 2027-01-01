@@ -23,7 +23,8 @@ AppForge-AI is an extensible workspace for planning, generating, editing and bui
 - AI generation can target an existing project and receives its saved project memory.
 - Pre-change file checkpoints and a restore action in the background jobs view.
 - Persistent background job queue with pause, resume, retry and cancellation. Active AI requests are aborted; active Docker builds are stopped through their recorded container ID.
-- Docker-based isolated build worker for Node.js projects with a package.json build script.
+- Docker-based isolated build worker with target detection for Node.js, Android Gradle, and JVM Gradle projects.
+- Android builds use a separately configured Android SDK image and a persistent, per-project Gradle cache; Gradle runs offline inside the isolated container.
 
 ## Run locally
 
@@ -40,15 +41,17 @@ In a second terminal, start the worker API:
 npm run dev:server
 ```
 
-The Vite workspace runs on its normal development port. The worker API listens on `http://127.0.0.1:4174`. Docker Engine/Desktop is required for isolated project builds.
+The Vite workspace runs on its normal development port. The worker API listens on `http://127.0.0.1:4174`. Docker Engine/Desktop is required for isolated project builds. Android and JVM Gradle builds additionally require trusted prebuilt images and offline dependency caches.
 
-To run an isolated build for an existing generated Node.js project, use its project ID:
+To run an isolated build for an existing project, use its project ID:
 
 ```bash
 npm run build:project -- YOUR_PROJECT_ID
 ```
 
-Dependency installation is offline-only. Provide dependencies in the sandbox image/cache or the build will fail safely rather than enabling unrestricted network access. Set `APPFORGE_SANDBOX_IMAGE` to a trusted, prebuilt image if needed.
+Node.js dependency installation is offline-only. Provide dependencies in the sandbox image/cache or the build will fail safely rather than enabling unrestricted network access. Set `APPFORGE_SANDBOX_IMAGE` to a trusted, prebuilt image if needed.
+
+For Android projects, configure `APPFORGE_ANDROID_SANDBOX_IMAGE` to a trusted image containing a compatible JDK, Android SDK, shell utilities, and the Gradle wrapper distribution/dependencies already cached for offline use. The worker runs `./gradlew --offline --no-daemon assembleDebug` with networking disabled. The Gradle cache is persisted separately per project under `.appforge/gradle-cache`; populate it through a trusted preparation process before an offline build. For non-Android JVM projects, configure `APPFORGE_GRADLE_SANDBOX_IMAGE`; the worker runs the Gradle `build` task offline.
 
 ## Configure an AI provider
 
@@ -68,7 +71,7 @@ The worker is a separate server process. Queued tasks continue after the browser
 
 Pausing an active AI request aborts that request; resuming queues the task again from the beginning. Cancelling an active Docker build asks Docker to stop its container and terminates the build process. A pre-change checkpoint is stored before generated files are applied and can be restored from the job row. Checkpoints are stored on the worker host under `.appforge/checkpoints`.
 
-Generated code is stored as text and is never executed by the API process. The current isolated build path supports Node.js projects only; other platform toolchains are not yet implemented.
+Generated code is stored as text and is never executed by the API process. Android and JVM Gradle target detection is implemented, but a real Android APK build still depends on a correctly prepared Android build image and offline Gradle/SDK caches. iOS and desktop packaging pipelines are not implemented yet.
 
 ## Important limitations
 
