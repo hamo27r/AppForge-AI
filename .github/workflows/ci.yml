@@ -43,5 +43,19 @@ jobs:
         uses: actions/checkout@v4
       - name: Build pinned Android toolchain and smoke APK
         run: docker build --pull -f docker/android/Dockerfile -t appforge-android:ci docker/android
-      - name: Verify SDK and APK inside network-disabled container
-        run: docker run --rm --network none appforge-android:ci sh -lc 'test -d "$ANDROID_HOME/platforms/android-35" && test -s /opt/appforge-android-smoke/app/build/outputs/apk/debug/app-debug.apk && gradle --version'
+      - name: Verify SDK and inspect the real APK offline
+        run: docker run --rm --network none appforge-android:ci sh -lc 'test -d "$ANDROID_HOME/platforms/android-35" && APK=/opt/appforge-android-smoke/app/build/outputs/apk/debug/app-debug.apk && test -s "$APK" && unzip -t "$APK" && "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "package: name=\x27com.appforge.smoke\x27" && gradle --version'
+      - name: Export verified smoke APK
+        run: |
+          container_id="$(docker create appforge-android:ci)"
+          trap 'docker rm -f "$container_id" >/dev/null 2>&1 || true' EXIT
+          mkdir -p artifacts
+          docker cp "$container_id:/opt/appforge-android-smoke/app/build/outputs/apk/debug/app-debug.apk" artifacts/appforge-android-smoke.apk
+          test -s artifacts/appforge-android-smoke.apk
+      - name: Upload verified smoke APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: appforge-android-smoke-apk
+          path: artifacts/appforge-android-smoke.apk
+          if-no-files-found: error
+          retention-days: 7
