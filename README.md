@@ -43,7 +43,7 @@ The Vite workspace runs on its normal development port. The worker API listens o
 
 The worker is a separate server process, so a queued task can continue after the browser tab is closed as long as the host machine/server and worker process remain online. Jobs are persisted and interrupted running jobs are returned to the queue after a worker restart. This is not yet a hosted always-on service.
 
-## Next milestones
+## Product capabilities planned\n\nThe approved product direction, including project memory, coordinated background agents, replayable checkpoints, cross-platform parity, visual-to-code editing, model evaluation, reproducible handoff and approval notifications, is documented in [PRODUCT.md](./PRODUCT.md). These are roadmap commitments, not claims that every capability is already implemented.\n\n## Next milestones
 
 1. Connect the UI to the persistent job API and expose job history and results.
 2. Add secure model-provider adapters and streaming generation.
