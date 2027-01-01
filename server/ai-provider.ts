@@ -26,7 +26,8 @@ async function askAgent<T>(
   model: string,
   role: string,
   instructions: string,
-  input: string
+  input: string,
+  signal?: AbortSignal
 ): Promise<T> {
   const response = await fetch(`${baseUrl}/chat/completions`, {
     method: "POST",
@@ -40,7 +41,7 @@ async function askAgent<T>(
         { role: "user", content: input }
       ]
     }),
-    signal: AbortSignal.timeout(90_000)
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(90_000)]) : AbortSignal.timeout(90_000)
   });
   if (!response.ok) {
     const detail = (await response.text()).slice(0, 1200);
@@ -79,7 +80,7 @@ function validateFiles(value: unknown): GeneratedFile[] {
   });
 }
 
-export async function generateProjectFiles(prompt: string, projectContext?: ProjectContext): Promise<GeneratedFile[]> {
+export async function generateProjectFiles(prompt: string, projectContext?: ProjectContext, signal?: AbortSignal): Promise<GeneratedFile[]> {
   const apiKey = process.env.APPFORGE_AI_API_KEY;
   const model = process.env.APPFORGE_AI_MODEL;
   const baseUrl = (process.env.APPFORGE_AI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
@@ -101,7 +102,7 @@ export async function generateProjectFiles(prompt: string, projectContext?: Proj
   const plan = await askAgent<Plan>(
     baseUrl, apiKey, model, "Planner",
     "Create a concise implementation plan. Return {steps: string[], risks: string[]}. Do not write code. Limit to 12 steps.",
-    `USER REQUEST:\n${prompt}\n\nPROJECT CONTEXT:\n${context}`
+    `USER REQUEST:\n${prompt}\n\nPROJECT CONTEXT:\n${context}`, signal
   );
   if (!Array.isArray(plan.steps) || plan.steps.length < 1 || plan.steps.length > 12 ||
       plan.steps.some(step => typeof step !== "string")) {
@@ -118,7 +119,7 @@ export async function generateProjectFiles(prompt: string, projectContext?: Proj
       "Do not include secrets or claim tests were executed.",
       "For existing projects, emit only files that need to change."
     ].join(" "),
-    `REQUEST:\n${prompt}\n\nPLAN:\n${JSON.stringify(plan)}\n\nPROJECT CONTEXT:\n${context}`
+    `REQUEST:\n${prompt}\n\nPLAN:\n${JSON.stringify(plan)}\n\nPROJECT CONTEXT:\n${context}`, signal
   );
   let files = validateFiles(implementerOutput);
 
@@ -134,7 +135,7 @@ export async function generateProjectFiles(prompt: string, projectContext?: Proj
     const repairOutput = await askAgent<unknown>(
       baseUrl, apiKey, model, "Repair",
       "Fix the listed static validation issues. Return {files:[{path:string,content:string}]}. Preserve all valid work and do not claim tests ran.",
-      `REQUEST:\n${prompt}\n\nPLAN:\n${JSON.stringify(plan)}\n\nISSUES:\n${JSON.stringify(staticIssues)}\n\nCURRENT FILES:\n${JSON.stringify(files)}`
+      `REQUEST:\n${prompt}\n\nPLAN:\n${JSON.stringify(plan)}\n\nISSUES:\n${JSON.stringify(staticIssues)}\n\nCURRENT FILES:\n${JSON.stringify(files)}`, signal
     );
     files = validateFiles(repairOutput);
   }
@@ -144,7 +145,7 @@ export async function generateProjectFiles(prompt: string, projectContext?: Proj
   let review = await askAgent<Review>(
     baseUrl, apiKey, model, "Reviewer",
     "Review correctness, consistency with the plan, compatibility with project context, and obvious security issues. Return {approved:boolean,issues:string[]}. Do not claim tests ran.",
-    reviewInput()
+    reviewInput(), signal
   );
   if (typeof review.approved !== "boolean" || !Array.isArray(review.issues) ||
       review.issues.some(issue => typeof issue !== "string")) {
@@ -154,13 +155,13 @@ export async function generateProjectFiles(prompt: string, projectContext?: Proj
     const repaired = await askAgent<unknown>(
       baseUrl, apiKey, model, "Repair",
       "Resolve the review issues while preserving valid implementation work. Return {files:[{path:string,content:string}]}.",
-      `${reviewInput()}\n\nREVIEW ISSUES:\n${JSON.stringify(review.issues)}`
+      `${reviewInput()}\n\nREVIEW ISSUES:\n${JSON.stringify(review.issues)}`, signal
     );
     files = validateFiles(repaired);
     review = await askAgent<Review>(
       baseUrl, apiKey, model, "Reviewer",
       "Re-review the repaired files. Return {approved:boolean,issues:string[]}. Do not claim tests ran.",
-      reviewInput()
+      reviewInput(), signal
     );
     if (review.approved !== true) {
       throw new Error(`Agent review did not approve the changes: ${(review.issues || []).slice(0, 8).join("; ")}`);
