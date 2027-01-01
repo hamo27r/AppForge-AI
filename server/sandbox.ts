@@ -1,5 +1,5 @@
 import { spawn } from "node:child_process";
-import { readFile, unlink } from "node:fs/promises";
+import { lstat, readFile, unlink } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
@@ -10,7 +10,7 @@ export type BuildTarget = "android-gradle" | "gradle-jvm" | "node";
 
 async function isRegularFile(path: string): Promise<boolean> {
   try {
-    const info = await (await import("node:fs/promises")).lstat(path);
+    const info = await lstat(path);
     return info.isFile() && !info.isSymbolicLink();
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
@@ -32,7 +32,7 @@ export async function detectBuildTarget(projectRoot: string): Promise<BuildTarge
       const path = resolve(root, file);
       if (!(await isRegularFile(path))) continue;
       const source = await readFile(path, "utf8");
-      if (/com\\.android\\.(application|library)|com\\.android\\.tools\\.build:gradle/.test(source)) {
+      if (/com\.android\.(application|library)|com\.android\.tools\.build:gradle/.test(source)) {
         return "android-gradle";
       }
     }
@@ -53,12 +53,12 @@ export async function runSandboxedBuild(projectRoot: string, signal?: AbortSigna
     if (!image) {
       throw new Error("Android build detected, but APPFORGE_ANDROID_SANDBOX_IMAGE is not configured. Set it to a trusted image containing Android SDK, Java, Gradle wrapper support, and the project's offline dependency cache.");
     }
-    command = 'test -n "$ANDROID_HOME$ANDROID_SDK_ROOT" || { echo "Android SDK is missing from the configured build image."; exit 20; }; sh ./gradlew --offline --no-daemon --stacktrace assembleDebug';
+    command = 'export GRADLE_USER_HOME=/gradle-cache; test -n "$ANDROID_HOME$ANDROID_SDK_ROOT" || { echo "Android SDK is missing from the configured build image."; exit 20; }; sh ./gradlew --offline --no-daemon --stacktrace assembleDebug';
     resources = ["--cpus", "2", "--memory", "4096m", "--memory-swap", "4096m", "--pids-limit", "256", "--tmpfs", "/tmp:rw,nosuid,nodev,size=512m"];
   } else if (target === "gradle-jvm") {
     image = process.env.APPFORGE_GRADLE_SANDBOX_IMAGE || "";
     if (!image) throw new Error("Gradle project detected, but APPFORGE_GRADLE_SANDBOX_IMAGE is not configured.");
-    command = "sh ./gradlew --offline --no-daemon --stacktrace build";
+    command = "export GRADLE_USER_HOME=/gradle-cache; sh ./gradlew --offline --no-daemon --stacktrace build";
     resources = ["--cpus", "2", "--memory", "2048m", "--memory-swap", "2048m", "--pids-limit", "192", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m"];
   } else {
     let manifest: PackageManifest;
@@ -77,13 +77,17 @@ export async function runSandboxedBuild(projectRoot: string, signal?: AbortSigna
   const uid = typeof process.getuid === "function" ? process.getuid() : 1000;
   const gid = typeof process.getgid === "function" ? process.getgid() : 1000;
 
+  const gradleVolume = process.env.APPFORGE_GRADLE_CACHE_VOLUME || "appforge-gradle-cache";
+  if (target !== "node" && !/^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,63}$/.test(gradleVolume)) {
+    throw new Error("APPFORGE_GRADLE_CACHE_VOLUME must be a valid Docker volume name.");
+  }
   const cidFile = join(tmpdir(), `appforge-${randomUUID()}.cid`);
   const args = [
     "run", "--rm", "--cidfile", cidFile, "--network", "none",
     ...resources,
     "--security-opt", "no-new-privileges",
     "--cap-drop", "ALL", "--read-only",
-    "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=128m",
+    ...(target === "node" ? [] : ["-v", `${gradleVolume}:/gradle-cache`]),
     "--user", `${uid}:${gid}`,
     "-v", `${root}:/workspace:rw`, "-w", "/workspace",
     image, "sh", "-lc", command
