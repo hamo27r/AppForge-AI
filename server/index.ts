@@ -3,8 +3,8 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 
-type JobStatus = "queued" | "running" | "completed" | "failed";
-type Job = { id: string; prompt: string; status: JobStatus; createdAt: string; updatedAt: string; resultPath?: string; error?: string };
+type JobStatus = "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
+type Job = { id: string; prompt: string; status: JobStatus; createdAt: string; updatedAt: string; resultPath?: string; error?: string; attempts: number; logs: string[] };
 type Project = { id: string; name: string; platform: string; createdAt: string; updatedAt: string };
 const dataDir = join(process.cwd(), ".appforge");
 const jobsFile = join(dataDir, "jobs.json");
@@ -14,6 +14,11 @@ let jobs: Job[] = [];
 let projects: Project[] = [];
 let workerBusy = false;
 
+function log(job: Job, message: string) {
+  job.logs.push(`[${new Date().toISOString()}] ${message}`);
+  if (job.logs.length > 100) job.logs = job.logs.slice(-100);
+  job.updatedAt = new Date().toISOString();
+}
 async function persistJobs() {
   await mkdir(dataDir, { recursive: true });
   await writeFile(jobsFile, JSON.stringify(jobs, null, 2), "utf8");
@@ -25,7 +30,13 @@ async function persistProjects() {
 async function load() {
   try {
     jobs = JSON.parse(await readFile(jobsFile, "utf8")) as Job[];
-    jobs = jobs.map(job => job.status === "running" ? { ...job, status: "queued", updatedAt: new Date().toISOString() } : job);
+    jobs = jobs.map(job => {
+      const recovered = job.status === "running" ? { ...job, status: "queued" as const } : job;
+      recovered.attempts ??= 0;
+      recovered.logs ??= [];
+      if (job.status === "running") log(recovered, "Worker restarted; job returned to the queue for recovery.");
+      return recovered;
+    });
   } catch { jobs = []; }
   try { projects = JSON.parse(await readFile(projectsFile, "utf8")) as Project[]; }
   catch { projects = []; }
@@ -60,6 +71,7 @@ async function listFiles(directory: string, root: string): Promise<string[]> {
   }
   return result.sort();
 }
+const wait = (ms: number) => new Promise(resolveWait => setTimeout(resolveWait, ms));
 async function runWorker() {
   if (workerBusy) return;
   workerBusy = true;
@@ -68,9 +80,15 @@ async function runWorker() {
       const job = jobs.find(item => item.status === "queued");
       if (!job) break;
       job.status = "running";
-      job.updatedAt = new Date().toISOString();
+      job.attempts += 1;
+      log(job, `Worker started (attempt ${job.attempts}).`);
       await persistJobs();
       try {
+        log(job, "Preparing a project brief from the submitted request.");
+        await persistJobs();
+        await wait(250);
+        if (job.status !== "running") { log(job, `Execution stopped because the job is now ${job.status}.`); await persistJobs(); continue; }
+
         const safeId = job.id.replace(/[^a-zA-Z0-9-]/g, "");
         const path = join(process.cwd(), "generated", `${safeId}-project-brief.md`);
         const content = [
@@ -83,16 +101,23 @@ async function runWorker() {
           "- Run checks and builds in a sandboxed executor.",
           "- Present diffs and build logs before export.", "",
           "> This artifact records the request. It is not an application build."
-        ].join("\n");
+        ].join("\\n");
         await mkdir(dirname(path), { recursive: true });
         await writeFile(path, content, "utf8");
-        job.resultPath = path;
-        job.status = "completed";
+        if (job.status !== "running") {
+          log(job, `Generated brief was saved, but job state changed to ${job.status} before completion.`);
+        } else {
+          job.resultPath = path;
+          job.status = "completed";
+          log(job, "Project brief saved. No application source code was generated.");
+        }
       } catch (error) {
-        job.status = "failed";
-        job.error = error instanceof Error ? error.message : "Unknown worker error";
+        if (job.status === "running") {
+          job.status = "failed";
+          job.error = error instanceof Error ? error.message : "Unknown worker error";
+          log(job, `Job failed: ${job.error}`);
+        }
       }
-      job.updatedAt = new Date().toISOString();
       await persistJobs();
     }
   } finally { workerBusy = false; }
@@ -107,6 +132,7 @@ async function readBody(req: IncomingMessage) {
 }
 
 await load();
+if (jobs.some(job => job.status === "queued")) void runWorker();
 const server = createServer(async (req, res) => {
   if (req.method === "OPTIONS") return send(res, 204, {});
   const url = new URL(req.url || "/", "http://127.0.0.1:4174");
@@ -117,12 +143,28 @@ const server = createServer(async (req, res) => {
       const body = await readBody(req);
       const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
       if (!prompt || prompt.length > 10_000) return send(res, 400, { error: "Prompt must contain 1–10,000 characters." });
-      const job: Job = { id: randomUUID(), prompt, status: "queued", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+      const job: Job = { id: randomUUID(), prompt, status: "queued", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), attempts: 0, logs: [] };
+      log(job, "Request accepted and persisted in the background queue.");
       jobs.unshift(job);
       await persistJobs();
       void runWorker();
       return send(res, 202, { job });
     } catch (error) { return send(res, 400, { error: error instanceof Error ? error.message : "Invalid request" }); }
+  }
+  const jobAction = url.pathname.match(/^\\/api\\/jobs\\/([a-f0-9-]+)\\/(pause|resume|cancel|retry)$/i);
+  if (jobAction && req.method === "POST") {
+    const job = jobs.find(item => item.id === jobAction[1]);
+    if (!job) return send(res, 404, { error: "Job not found" });
+    const action = jobAction[2];
+    const allowed: Record<string, JobStatus[]> = { pause: ["queued", "running"], resume: ["paused"], cancel: ["queued", "running", "paused"], retry: ["failed", "cancelled"] };
+    if (!allowed[action].includes(job.status)) return send(res, 409, { error: `Cannot ${action} a ${job.status} job.` });
+    if (action === "pause") job.status = "paused";
+    if (action === "resume" || action === "retry") { job.status = "queued"; job.error = undefined; job.resultPath = undefined; }
+    if (action === "cancel") job.status = "cancelled";
+    log(job, `Job ${action} requested.`);
+    await persistJobs();
+    if (job.status === "queued") void runWorker();
+    return send(res, 200, { job });
   }
   if (url.pathname === "/api/projects" && req.method === "GET") return send(res, 200, { projects });
   if (url.pathname === "/api/projects" && req.method === "POST") {
@@ -134,13 +176,13 @@ const server = createServer(async (req, res) => {
       const project: Project = { id: randomUUID(), name, platform: platform.slice(0, 40), createdAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
       const root = join(workspaceDir, project.id);
       await mkdir(root, { recursive: true });
-      await writeFile(join(root, "README.md"), `# ${name}\n\nProject workspace created by AppForge-AI.\n\nPlatform: ${project.platform}\n`, "utf8");
+      await writeFile(join(root, "README.md"), `# ${name}\\n\\nProject workspace created by AppForge-AI.\\n\\nPlatform: ${project.platform}\\n`, "utf8");
       projects.unshift(project);
       await persistProjects();
       return send(res, 201, { project });
     } catch (error) { return send(res, 400, { error: error instanceof Error ? error.message : "Could not create project" }); }
   }
-  const filesMatch = url.pathname.match(/^\/api\/projects\/([a-f0-9-]+)\/files$/i);
+  const filesMatch = url.pathname.match(/^\\/api\\/projects\\/([a-f0-9-]+)\\/files$/i);
   if (filesMatch && req.method === "GET") {
     try {
       const root = safeProjectPath(filesMatch[1], "");
@@ -148,7 +190,7 @@ const server = createServer(async (req, res) => {
       return send(res, 200, { files: await listFiles(root, root) });
     } catch (error) { return send(res, 404, { error: error instanceof Error ? error.message : "Project not found" }); }
   }
-  const fileMatch = url.pathname.match(/^\/api\/projects\/([a-f0-9-]+)\/file$/i);
+  const fileMatch = url.pathname.match(/^\\/api\\/projects\\/([a-f0-9-]+)\\/file$/i);
   if (fileMatch && (req.method === "GET" || req.method === "PUT")) {
     try {
       const projectId = fileMatch[1];
@@ -169,4 +211,4 @@ const server = createServer(async (req, res) => {
   }
   return send(res, 404, { error: "Not found" });
 });
-server.listen(4174, "127.0.0.1", () => process.stdout.write("AppForge background worker API listening on http://127.0.0.1:4174\n"));
+server.listen(4174, "127.0.0.1", () => process.stdout.write("AppForge background worker API listening on http://127.0.0.1:4174\\n"));
