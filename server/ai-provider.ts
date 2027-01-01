@@ -14,7 +14,7 @@ export type ProjectContext = {
 };
 
 type ChatPayload = { choices?: Array<{ message?: { content?: string } }> };
-type Plan = { steps: string[]; risks?: string[] };
+export type ImplementationPlan = { steps: string[]; risks?: string[] };
 type Review = { approved: boolean; issues: string[] };
 
 export class ProviderConfigurationError extends Error {
@@ -81,7 +81,36 @@ function validateFiles(value: unknown): GeneratedFile[] {
   });
 }
 
-export async function generateProjectFiles(prompt: string, projectContext?: ProjectContext, signal?: AbortSignal): Promise<GeneratedFile[]> {
+export async function createProjectPlan(prompt: string, projectContext?: ProjectContext, signal?: AbortSignal): Promise<ImplementationPlan> {
+  const apiKey = process.env.APPFORGE_AI_API_KEY;
+  const model = process.env.APPFORGE_AI_MODEL;
+  const baseUrl = (process.env.APPFORGE_AI_BASE_URL || "https://api.openai.com/v1").replace(/\\/+$/, "");
+  if (!apiKey || !model) {
+    throw new ProviderConfigurationError("AI provider is not configured. Set APPFORGE_AI_API_KEY and APPFORGE_AI_MODEL on the server.");
+  }
+  const wantsAndroid = /\\bandroid\\b|\\bapk\\b/i.test(prompt) || /android/i.test(projectContext?.platform || "");
+  const androidContract = wantsAndroid ? [
+    "Target Android SDK 35, JDK 17, Android Gradle Plugin 8.6.1 and Gradle 8.7.",
+    "Prefer Java and built-in Android framework APIs with XML layouts.",
+    "Avoid external dependencies unless explicitly requested; dependencies must be pre-cached for offline builds."
+  ] : [];
+  const context = projectContext
+    ? ["Preserve the existing project identity, architecture, stack and conventions.", ...androidContract, JSON.stringify(projectContext)].join("\\n")
+    : ["Choose a suitable, simple stack for the request.", ...androidContract].join("\\n");
+  const plan = await askAgent<ImplementationPlan>(
+    baseUrl, apiKey, model, "Planner",
+    "Create a concise implementation plan. Return {steps: string[], risks: string[]}. Do not write code. Limit to 12 steps.",
+    `USER REQUEST:\\n${prompt}\\n\\nPROJECT CONTEXT:\\n${context}`, signal
+  );
+  if (!Array.isArray(plan.steps) || plan.steps.length < 1 || plan.steps.length > 12 ||
+      plan.steps.some(step => typeof step !== "string" || !step.trim()) ||
+      (plan.risks !== undefined && (!Array.isArray(plan.risks) || plan.risks.some(risk => typeof risk !== "string")))) {
+    throw new Error("Planner returned an invalid implementation plan.");
+  }
+  return { steps: plan.steps, risks: plan.risks ?? [] };
+}
+
+export async function generateProjectFiles(prompt: string, projectContext?: ProjectContext, signal?: AbortSignal, approvedPlan?: ImplementationPlan): Promise<GeneratedFile[]> {
   const apiKey = process.env.APPFORGE_AI_API_KEY;
   const model = process.env.APPFORGE_AI_MODEL;
   const baseUrl = (process.env.APPFORGE_AI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
@@ -110,16 +139,7 @@ export async function generateProjectFiles(prompt: string, projectContext?: Proj
       ].join("\n")
     : ["New project: choose a suitable, simple stack based on the request.", ...androidBuildContract].join("\n");
 
-  // Planner: break the request into a small implementation plan before any code is produced.
-  const plan = await askAgent<Plan>(
-    baseUrl, apiKey, model, "Planner",
-    "Create a concise implementation plan. Return {steps: string[], risks: string[]}. Do not write code. Limit to 12 steps.",
-    `USER REQUEST:\n${prompt}\n\nPROJECT CONTEXT:\n${context}`, signal
-  );
-  if (!Array.isArray(plan.steps) || plan.steps.length < 1 || plan.steps.length > 12 ||
-      plan.steps.some(step => typeof step !== "string")) {
-    throw new Error("Planner returned an invalid implementation plan.");
-  }
+  const plan = approvedPlan ?? await createProjectPlan(prompt, projectContext, signal);
 
   // Implementer: produce only the files required by the plan.
   const implementerOutput = await askAgent<unknown>(
