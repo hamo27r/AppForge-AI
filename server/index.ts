@@ -58,7 +58,7 @@ function send(res: ServerResponse, status: number, body: unknown) {
 function safeProjectPath(projectId: string, filePath: string) {
   if (!projects.some(project => project.id === projectId)) throw new Error("Project not found");
   const root = resolve(workspaceDir, projectId);
-  const target = resolve(root, filePath || "README.md");
+  const target = filePath ? resolve(root, filePath) : root;
   if (target !== root && !target.startsWith(root + sep)) throw new Error("Invalid file path");
   return target;
 }
