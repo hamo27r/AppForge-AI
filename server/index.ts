@@ -106,6 +106,23 @@ async function createCheckpoint(projectId: string, jobId: string, root: string, 
   await writeFile(join(checkpointRoot, "manifest.json"), JSON.stringify({ projectId, jobId, createdAt: new Date().toISOString(), entries }, null, 2), "utf8");
   return relative(process.cwd(), checkpointRoot).split(sep).join("/");
 }
+async function readProjectFilesForAI(root: string): Promise<Array<{ path: string; content: string }>> {
+  const paths = await listFiles(root, root);
+  const result: Array<{ path: string; content: string }> = [];
+  let totalBytes = 0;
+  for (const path of paths) {
+    if (result.length >= 30) break;
+    const target = resolve(root, path);
+    const info = await lstat(target);
+    if (!info.isFile() || info.isSymbolicLink() || info.size > 40_000 || totalBytes + info.size > 180_000) continue;
+    const content = await readFile(target, "utf8");
+    const size = Buffer.byteLength(content, "utf8");
+    if (totalBytes + size > 180_000) continue;
+    result.push({ path, content });
+    totalBytes += size;
+  }
+  return result;
+}
 const wait = (ms: number) => new Promise(resolveWait => setTimeout(resolveWait, ms));
 async function runWorker() {
   if (workerBusy) return;
@@ -141,10 +158,13 @@ async function runWorker() {
         await persistJobs();
         const targetProject = job.projectId ? projects.find(item => item.id === job.projectId) : undefined;
         if (job.projectId && !targetProject) throw new Error("The target project no longer exists.");
+        const existingRoot = targetProject ? safeProjectPath(targetProject.id, "") : undefined;
+        const existingFiles = existingRoot ? await readProjectFilesForAI(existingRoot) : [];
         const files = await generateProjectFiles(job.prompt, targetProject ? {
           name: targetProject.name,
           platform: targetProject.platform,
-          memory: targetProject.memory
+          memory: targetProject.memory,
+          files: existingFiles
         } : undefined, controller.signal);
         if (job.status !== "running") {
           log(job, `Generation finished after job state changed to ${job.status}; output was not applied.`);
