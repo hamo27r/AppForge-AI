@@ -1,12 +1,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { generateProjectFiles } from "./ai-provider.ts";
 import { runSandboxedBuild } from "./sandbox.ts";
 
 type JobStatus = "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
-type Job = { id: string; prompt: string; taskType?: "generate" | "build"; status: JobStatus; createdAt: string; updatedAt: string; resultPath?: string; projectId?: string; error?: string; attempts: number; logs: string[] };
+type Job = { id: string; prompt: string; taskType?: "generate" | "build"; status: JobStatus; createdAt: string; updatedAt: string; resultPath?: string; projectId?: string; checkpointPath?: string; rolledBackAt?: string; error?: string; attempts: number; logs: string[] };
 type ProjectMemory = { summary: string; platform: string; stack: string[]; conventions: string[]; decisions: string[]; knownIssues: string[]; updatedAt: string };
 type Project = { id: string; name: string; platform: string; createdAt: string; updatedAt: string; memory?: ProjectMemory };
 const dataDir = join(process.cwd(), ".appforge");
@@ -74,6 +74,37 @@ async function listFiles(directory: string, root: string): Promise<string[]> {
   }
   return result.sort();
 }
+async function createCheckpoint(projectId: string, jobId: string, root: string, files: Array<{ path: string; content: string }>) {
+  const checkpointRoot = join(dataDir, "checkpoints", projectId, jobId);
+  await mkdir(checkpointRoot, { recursive: true });
+  const entries: Array<{ path: string; existed: boolean }> = [];
+  for (const file of files) {
+    const normalized = file.path.replace(/\\\\/g, "/");
+    const segments = normalized.split("/");
+    if (!normalized || normalized.startsWith("/") || segments.some(part => !part || part === "." || part === ".." || part.startsWith("."))) {
+      throw new Error(`Unsafe generated file path rejected before checkpoint: ${file.path}`);
+    }
+    const target = resolve(root, normalized);
+    if (!target.startsWith(root + sep)) throw new Error(`Generated file escaped the project workspace: ${file.path}`);
+    let info;
+    try { info = await lstat(target); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
+    if (info) {
+      if (info.isSymbolicLink() || !info.isFile()) throw new Error(`Cannot checkpoint non-regular project file: ${normalized}`);
+      const backup = resolve(checkpointRoot, normalized);
+      if (!backup.startsWith(checkpointRoot + sep)) throw new Error("Checkpoint path escaped its workspace.");
+      await mkdir(dirname(backup), { recursive: true });
+      await copyFile(target, backup);
+      entries.push({ path: normalized, existed: true });
+    } else {
+      entries.push({ path: normalized, existed: false });
+    }
+  }
+  await writeFile(join(checkpointRoot, "manifest.json"), JSON.stringify({ projectId, jobId, createdAt: new Date().toISOString(), entries }, null, 2), "utf8");
+  return relative(process.cwd(), checkpointRoot).split(sep).join("/");
+}
 const wait = (ms: number) => new Promise(resolveWait => setTimeout(resolveWait, ms));
 async function runWorker() {
   if (workerBusy) return;
@@ -126,6 +157,9 @@ async function runWorker() {
         };
         const root = targetProject ? safeProjectPath(targetProject.id, "") : join(workspaceDir, project.id);
         await mkdir(root, { recursive: true });
+        job.checkpointPath = await createCheckpoint(project.id, job.id, root, files);
+        log(job, `Recovery checkpoint saved: ${job.checkpointPath}`);
+        await persistJobs();
         for (const file of files) {
           const normalized = file.path.replace(/\\/g, "/");
           const segments = normalized.split("/");
@@ -202,6 +236,58 @@ const server = createServer(async (req, res) => {
     await persistJobs();
     if (job.status === "queued") void runWorker();
     return send(res, 200, { job });
+  }
+  const rollbackMatch = url.pathname.match(/^\\/api\\/jobs\\/([a-f0-9-]+)\\/rollback$/i);
+  if (rollbackMatch && req.method === "POST") {
+    const job = jobs.find(item => item.id === rollbackMatch[1]);
+    if (!job) return send(res, 404, { error: "Job not found." });
+    if (job.status !== "completed" || !job.projectId || !job.checkpointPath || job.rolledBackAt) {
+      return send(res, 409, { error: "This job has no available recovery checkpoint." });
+    }
+    try {
+      const checkpointBase = resolve(dataDir, "checkpoints");
+      const checkpointRoot = resolve(process.cwd(), job.checkpointPath);
+      if (!checkpointRoot.startsWith(checkpointBase + sep)) throw new Error("Invalid checkpoint location.");
+      const manifest = JSON.parse(await readFile(join(checkpointRoot, "manifest.json"), "utf8")) as {
+        projectId?: string; jobId?: string; entries?: Array<{ path: string; existed: boolean }>;
+      };
+      if (manifest.projectId !== job.projectId || manifest.jobId !== job.id || !Array.isArray(manifest.entries)) {
+        throw new Error("Checkpoint manifest is invalid.");
+      }
+      const projectRoot = safeProjectPath(job.projectId, "");
+      for (const entry of manifest.entries) {
+        if (!entry || typeof entry.path !== "string" || typeof entry.existed !== "boolean") throw new Error("Invalid checkpoint entry.");
+        const normalized = entry.path.replace(/\\\\/g, "/");
+        const segments = normalized.split("/");
+        if (!normalized || normalized.startsWith("/") || segments.some(part => !part || part === "." || part === ".." || part.startsWith("."))) {
+          throw new Error("Unsafe path in checkpoint manifest.");
+        }
+        const target = resolve(projectRoot, normalized);
+        if (!target.startsWith(projectRoot + sep)) throw new Error("Checkpoint restore path escaped project workspace.");
+        if (entry.existed) {
+          const backup = resolve(checkpointRoot, normalized);
+          if (!backup.startsWith(checkpointRoot + sep)) throw new Error("Checkpoint backup path escaped checkpoint workspace.");
+          const backupInfo = await lstat(backup);
+          if (!backupInfo.isFile() || backupInfo.isSymbolicLink()) throw new Error("Checkpoint backup is not a regular file.");
+          await mkdir(dirname(target), { recursive: true });
+          await copyFile(backup, target);
+        } else {
+          try {
+            const targetInfo = await lstat(target);
+            if (targetInfo.isSymbolicLink() || !targetInfo.isFile()) throw new Error("Refusing to remove a non-regular generated path.");
+            await unlink(target);
+          } catch (error) {
+            if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+          }
+        }
+      }
+      job.rolledBackAt = new Date().toISOString();
+      log(job, "Project files restored from the pre-generation checkpoint.");
+      await persistJobs();
+      return send(res, 200, { restored: true, job });
+    } catch (error) {
+      return send(res, 400, { error: error instanceof Error ? error.message : "Checkpoint restore failed." });
+    }
   }
   const buildMatch = url.pathname.match(/^\/api\/projects\/([a-f0-9-]+)\/build$/i);
   if (buildMatch && req.method === "POST") {
