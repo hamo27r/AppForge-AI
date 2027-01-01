@@ -100,7 +100,7 @@ export async function createProjectPlan(prompt: string, projectContext?: Project
   const plan = await askAgent<ImplementationPlan>(
     baseUrl, apiKey, model, "Planner",
     "Create a concise implementation plan. Return {steps: string[], risks: string[]}. Do not write code. Limit to 12 steps.",
-    `USER REQUEST:\\n${prompt}\\n\\nPROJECT CONTEXT:\\n${context}`, signal
+    `USER REQUEST:\n${prompt}\n\nPROJECT CONTEXT:\n${context}`, signal
   );
   if (!Array.isArray(plan.steps) || plan.steps.length < 1 || plan.steps.length > 12 ||
       plan.steps.some(step => typeof step !== "string" || !step.trim()) ||
