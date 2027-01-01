@@ -1,8 +1,8 @@
 # AppForge-AI
 
-**AI-Powered Universal App Builder**
+**AI-powered software building workspace**
 
-AppForge-AI is an extensible development workspace for planning, creating, editing, testing, debugging and packaging software with AI assistance and direct source-code control.
+AppForge-AI is an extensible workspace for planning, generating, editing and building software with AI assistance and direct source-code control.
 
 ## Product direction
 
@@ -10,18 +10,20 @@ AppForge-AI is an extensible development workspace for planning, creating, editi
 - Responsive websites and web applications
 - Desktop applications
 - AI-powered tools and agents
-- Three interchangeable workflows: build by conversation, guided build and manual code control
-- Multiple model providers with user selection and task-based routing
+- Auto, Guided and Manual workflows
+- Multiple model providers and task-based model routing (provider selection is an upcoming milestone)
 
-## Current foundation
+## Implemented foundation
 
-- React + TypeScript + Vite workspace shell.
-- Workspace navigation for projects, AI builder, code studio and background activity.
-- Initial dark workshop visual system documented in [DESIGN.md](./DESIGN.md).
-- Persistent server-side job queue stored under `.appforge/jobs.json`.
-- OpenAI-compatible model adapter reads credentials only from server environment variables.
-- Background jobs can request structured project source files and save them into per-project workspaces.
-- Generated code is not executed by the API server; sandboxed builds and platform packaging remain separate milestones.
+- React + TypeScript + Vite workspace.
+- Project list, AI builder, code studio and background activity views.
+- Persistent project workspaces and project-specific memory.
+- OpenAI-compatible server-side model adapter; credentials are read only from worker environment variables.
+- Multi-stage AI workflow: Planner, Implementer, deterministic static checks, Reviewer and bounded Repair.
+- AI generation can target an existing project and receives its saved project memory.
+- Pre-change file checkpoints and a restore action in the background jobs view.
+- Persistent background job queue with pause, resume, retry and cancellation. Active AI requests are aborted; active Docker builds are stopped through their recorded container ID.
+- Docker-based isolated build worker for Node.js projects with a package.json build script.
 
 ## Run locally
 
@@ -32,7 +34,7 @@ npm install
 npm run dev
 ```
 
-In a second terminal, start the background worker API:
+In a second terminal, start the worker API:
 
 ```bash
 npm run dev:server
@@ -40,15 +42,17 @@ npm run dev:server
 
 The Vite workspace runs on its normal development port. The worker API listens on `http://127.0.0.1:4174`. Docker Engine/Desktop is required for isolated project builds.
 
-To run an isolated build for an existing generated Node.js project, use its project ID (shown by the API/UI):
+To run an isolated build for an existing generated Node.js project, use its project ID:
 
 ```bash
 npm run build:project -- YOUR_PROJECT_ID
 ```
 
-The build worker currently supports Node.js projects with a `package.json` build script. Dependency installation is offline-only; provide dependencies in the sandbox image/cache or the build will fail safely rather than enabling unrestricted network access. Set `APPFORGE_SANDBOX_IMAGE` to a trusted, prebuilt image if needed.
+Dependency installation is offline-only. Provide dependencies in the sandbox image/cache or the build will fail safely rather than enabling unrestricted network access. Set `APPFORGE_SANDBOX_IMAGE` to a trusted, prebuilt image if needed.
 
-To enable real source generation, configure these environment variables in the worker process (for example in a local `.env` loaded by your process manager):
+## Configure an AI provider
+
+Set these variables in the worker process:
 
 ```bash
 APPFORGE_AI_BASE_URL=https://api.openai.com/v1
@@ -56,23 +60,27 @@ APPFORGE_AI_API_KEY=your-secret-key
 APPFORGE_AI_MODEL=your-model-name
 ```
 
-`.env.example` is a template only. Do not commit a real `.env` file or put provider credentials in frontend code.
+Never commit a real `.env` file or put provider credentials in frontend code or GitHub source.
 
-## Background execution model
+## Background execution and recovery
 
-The worker is a separate server process, so a queued task can continue after the browser tab is closed as long as the host machine/server and worker process remain online. Jobs are persisted and interrupted running jobs are returned to the queue after a worker restart. The AI adapter can create project source files when configured. Generated code is stored as text and is not executed by this API process. A separate Docker-based build worker is available for Node.js projects; it runs with networking disabled, dropped Linux capabilities, a read-only container root, CPU/memory/process limits and a five-minute timeout. This is not yet a hosted always-on service.
+The worker is a separate server process. Queued tasks continue after the browser tab is closed as long as the host machine and worker process remain online. Jobs are persisted, and interrupted running jobs are returned to the queue after a worker restart.
 
-## Product capabilities planned\n\nThe approved product direction, including project memory, coordinated background agents, replayable checkpoints, cross-platform parity, visual-to-code editing, model evaluation, reproducible handoff and approval notifications, is documented in [PRODUCT.md](./PRODUCT.md). These are roadmap commitments, not claims that every capability is already implemented.\n\n## Next milestones
+Pausing an active AI request aborts that request; resuming queues the task again from the beginning. Cancelling an active Docker build asks Docker to stop its container and terminates the build process. A pre-change checkpoint is stored before generated files are applied and can be restored from the job row. Checkpoints are stored on the worker host under `.appforge/checkpoints`.
 
-1. Connect the isolated build worker to the background job lifecycle and expose build logs/results in the UI.
-2. Add reproducible dependency caching and support for additional platform toolchains.
-3. Add reviewable file diffs, checkpoints and project memory.
-4. Add authenticated multi-user access, encrypted provider credentials and hosted workers.
-5. Add Git integration, artifact exports and platform-specific build pipelines.
+Generated code is stored as text and is never executed by the API process. The current isolated build path supports Node.js projects only; other platform toolchains are not yet implemented.
+
+## Important limitations
+
+- Static checks and AI review are not substitutes for real project tests.
+- The AI workflow currently uses the configured model for each agent role; independent model routing and provider comparison are not yet implemented.
+- This is a locally hosted foundation, not yet a managed always-on cloud service.
+- Android, iOS and desktop packaging pipelines still need their platform-specific toolchains.
 
 ## Security
 
 - Never commit API keys, tokens, passwords or signing credentials.
 - Do not execute generated project code on the API server.
-- Build and test untrusted project code only in isolated, resource-limited workers.
-- Require explicit review before applying destructive file changes.
+- Build untrusted project code only in isolated, resource-limited workers.
+- Review generated changes and restore checkpoints when needed.
+- Require explicit approval before destructive changes, publishing or paid resource usage.
