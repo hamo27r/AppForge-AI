@@ -12,7 +12,7 @@ type Project = { id: string; name: string; platform: string; createdAt: string; 
 type ProjectMemory = { summary: string; platform: string; stack: string[]; conventions: string[]; decisions: string[]; knownIssues: string[]; updatedAt?: string };
 const API = "http://127.0.0.1:4174";
 function toJob(job: ApiJob): Job {
-  return { id: job.id.slice(0, 8).toUpperCase(), rawId: job.id, name: "Project build request", detail: job.error || job.resultPath || job.prompt, status: job.status === "queued" ? "Queued" : job.status === "running" ? "Running" : job.status === "paused" ? "Paused" : job.status === "completed" ? "Completed" : job.status === "cancelled" ? "Cancelled" : "Failed", progress: job.status === "completed" ? 100 : job.status === "running" ? 55 : 0, logs: job.logs || [], attempts: job.attempts || 0, projectId: job.projectId, canRestore: Boolean(job.checkpointPath && !job.rolledBackAt && job.status === "completed") };
+  return { id: job.id.slice(0, 8).toUpperCase(), rawId: job.id, name: "Project build request", detail: job.error || job.resultPath || job.prompt, status: job.status === "queued" ? "Queued" : job.status === "running" ? "Running" : job.status === "paused" ? "Paused" : job.status === "completed" ? "Completed" : job.status === "cancelled" ? "Cancelled" : "Failed", progress: job.status === "completed" ? 100 : job.status === "running" ? 55 : 0, logs: job.logs || [], attempts: job.attempts || 0, projectId: job.projectId, canRestore: Boolean(job.checkpointPath && !job.rolledBackAt && (job.status === "completed" || job.status === "failed")) };
 }
 
 const nav = [
