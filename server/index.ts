@@ -6,7 +6,7 @@ import { randomUUID } from "node:crypto";
 import { createProjectPlan, generateProjectFiles, type ImplementationPlan } from "./ai-provider.ts";
 import { runSandboxedBuild } from "./sandbox.ts";
 
-type JobStatus = "queued" | "running" | "paused" | "awaiting_approval" | "completed" | "failed" | "cancelled";
+type JobStatus = "queued" | "running" | "paused" | "awaiting_approval" | "completed" | "failed" | "cancelled" | "rejected";
 type JobArtifact = { name: string; path: string };
 type Job = { id: string; prompt: string; taskType?: "generate" | "plan" | "build"; plan?: ImplementationPlan; status: JobStatus; createdAt: string; updatedAt: string; resultPath?: string; projectId?: string; checkpointPath?: string; rolledBackAt?: string; artifacts?: JobArtifact[]; error?: string; attempts: number; logs: string[] };
 type ProjectMemory = { summary: string; platform: string; stack: string[]; conventions: string[]; decisions: string[]; knownIssues: string[]; updatedAt: string };
@@ -360,6 +360,17 @@ const server = createServer(async (req, res) => {
   }
 
   if (url.pathname === "/api/jobs" && req.method === "GET") return send(res, 200, { jobs });
+  const rejectMatch = url.pathname.match(/^\/api\/jobs\/([a-f0-9-]+)\/reject$/i);
+  if (rejectMatch && req.method === "POST") {
+    const job = jobs.find(item => item.id === rejectMatch[1]);
+    if (!job) return send(res, 404, { error: "Job not found." });
+    if (job.status !== "awaiting_approval" || !job.plan) return send(res, 409, { error: "This job is not waiting for an approval decision." });
+    job.status = "rejected";
+    log(job, "Implementation plan rejected by the user. No project files were generated or changed.");
+    await persistJobs();
+    return send(res, 200, { job });
+  }
+
   const approveMatch = url.pathname.match(/^\/api\/jobs\/([a-f0-9-]+)\/approve$/i);
   if (approveMatch && req.method === "POST") {
     const job = jobs.find(item => item.id === approveMatch[1]);
