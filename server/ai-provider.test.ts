@@ -33,6 +33,34 @@ test("createProjectPlan returns a validated plan without generating source files
   assert.equal(calls, 1);
 }));
 
+test("Planner can use a role-specific provider while other roles keep shared defaults", withProvider(async () => {
+  const keys = ["APPFORGE_AI_PLANNER_BASE_URL", "APPFORGE_AI_PLANNER_API_KEY", "APPFORGE_AI_PLANNER_MODEL"] as const;
+  const previous = keys.map(key => process.env[key]);
+  let capturedUrl = "";
+  let capturedAuthorization = "";
+  let capturedModel = "";
+  try {
+    process.env.APPFORGE_AI_PLANNER_BASE_URL = "https://planner.example/v1/";
+    process.env.APPFORGE_AI_PLANNER_API_KEY = "planner-only-secret";
+    process.env.APPFORGE_AI_PLANNER_MODEL = "planner-specialized";
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      capturedUrl = String(input);
+      capturedAuthorization = new Headers(init?.headers).get("authorization") || "";
+      capturedModel = (JSON.parse(String(init?.body)) as { model: string }).model;
+      return new Response(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ steps: ["Plan the app"], risks: [] }) } }] }), { status: 200 });
+    }) as typeof fetch;
+    await createProjectPlan("Create a small web app");
+    assert.equal(capturedUrl, "https://planner.example/v1/chat/completions");
+    assert.equal(capturedAuthorization, "Bearer planner-only-secret");
+    assert.equal(capturedModel, "planner-specialized");
+  } finally {
+    keys.forEach((key, index) => {
+      if (previous[index] === undefined) delete process.env[key];
+      else process.env[key] = previous[index];
+    });
+  }
+}));
+
 test("createProjectPlan rejects malformed or empty plans", withProvider(async () => {
   globalThis.fetch = (async () => new Response(JSON.stringify({
     choices: [{ message: { content: JSON.stringify({ steps: [], risks: "not-an-array" }) } }]
