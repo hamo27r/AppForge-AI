@@ -108,7 +108,7 @@ test("provider status reports safe configuration source without exposing credent
     delete process.env.APPFORGE_AI_PLANNER_API_KEY;
     process.env.APPFORGE_AI_PLANNER_MODEL = "planner-model";
     const status = getAiProviderStatus();
-    assert.deepEqual(status.agents.planner, { configured: true, model: "planner-model", configurationSource: "role-specific" });
+    assert.deepEqual(status.agents.planner, { configured: true, model: "planner-model", configurationSource: "role-specific", profile: null });
     assert.equal(status.agents.implementer.configurationSource, "shared");
     assert.equal(JSON.stringify(status).includes("shared-secret-value"), false);
     assert.equal(JSON.stringify(status).includes("API_KEY"), false);
