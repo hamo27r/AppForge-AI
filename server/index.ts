@@ -1,4 +1,5 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createReadStream } from "node:fs";
 import { copyFile, lstat, mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
@@ -6,7 +7,8 @@ import { generateProjectFiles } from "./ai-provider.ts";
 import { runSandboxedBuild } from "./sandbox.ts";
 
 type JobStatus = "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
-type Job = { id: string; prompt: string; taskType?: "generate" | "build"; status: JobStatus; createdAt: string; updatedAt: string; resultPath?: string; projectId?: string; checkpointPath?: string; rolledBackAt?: string; error?: string; attempts: number; logs: string[] };
+type JobArtifact = { name: string; path: string };
+type Job = { id: string; prompt: string; taskType?: "generate" | "build"; status: JobStatus; createdAt: string; updatedAt: string; resultPath?: string; projectId?: string; checkpointPath?: string; rolledBackAt?: string; artifacts?: JobArtifact[]; error?: string; attempts: number; logs: string[] };
 type ProjectMemory = { summary: string; platform: string; stack: string[]; conventions: string[]; decisions: string[]; knownIssues: string[]; updatedAt: string };
 type Project = { id: string; name: string; platform: string; createdAt: string; updatedAt: string; memory?: ProjectMemory };
 const dataDir = join(process.cwd(), ".appforge");
@@ -152,6 +154,45 @@ async function readProjectFilesForAI(root: string): Promise<Array<{ path: string
   }
   return result;
 }
+
+async function collectBuildArtifacts(projectRoot: string, jobId: string): Promise<JobArtifact[]> {
+  const found: string[] = [];
+  const ignored = new Set([".git", ".gradle", "node_modules", ".appforge"]);
+  async function walk(directory: string): Promise<void> {
+    if (found.length >= 20) return;
+    let entries;
+    try { entries = await readdir(directory, { withFileTypes: true }); }
+    catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+      throw error;
+    }
+    for (const entry of entries) {
+      if (found.length >= 20) break;
+      if (entry.isSymbolicLink()) continue;
+      const absolute = join(directory, entry.name);
+      if (entry.isDirectory()) {
+        if (!ignored.has(entry.name)) await walk(absolute);
+      } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".apk")) {
+        const info = await lstat(absolute);
+        if (info.isFile() && !info.isSymbolicLink() && info.size > 0 && info.size <= 500 * 1024 * 1024) found.push(absolute);
+      }
+    }
+  }
+  await walk(projectRoot);
+  const artifactRoot = resolve(dataDir, "artifacts", jobId);
+  await mkdir(artifactRoot, { recursive: true });
+  const artifacts: JobArtifact[] = [];
+  for (let index = 0; index < found.length; index += 1) {
+    const source = found[index];
+    const relativeName = relative(projectRoot, source).split(sep).join("__");
+    const name = relativeName.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-180) || `app-${index + 1}.apk`;
+    const destination = resolve(artifactRoot, name);
+    await copyFile(source, destination);
+    artifacts.push({ name, path: relative(process.cwd(), destination).split(sep).join("/") });
+  }
+  return artifacts;
+}
+
 const wait = (ms: number) => new Promise(resolveWait => setTimeout(resolveWait, ms));
 async function runWorker() {
   if (workerBusy) return;
@@ -173,6 +214,11 @@ async function runWorker() {
           log(job, "Starting isolated Docker build for the selected project.");
           await persistJobs();
           const result = await runSandboxedBuild(root, controller.signal);
+          if (result.command.includes("android-gradle")) {
+            job.artifacts = await collectBuildArtifacts(root, job.id);
+            if (job.artifacts.length === 0) throw new Error("Android Gradle build returned success but no APK was found under the project workspace.");
+            log(job, `Captured ${job.artifacts.length} APK artifact(s) for download.`);
+          }
           if (job.status !== "running") {
             log(job, `Build finished after job state changed to ${job.status}; result was not marked successful.`);
           } else {
@@ -261,6 +307,37 @@ const server = createServer(async (req, res) => {
   if (req.method === "OPTIONS") return send(res, 204, {});
   const url = new URL(req.url || "/", "http://127.0.0.1:4174");
   if (url.pathname === "/api/health" && req.method === "GET") return send(res, 200, { ok: true, worker: "online", aiProviderConfigured: Boolean(process.env.APPFORGE_AI_API_KEY && process.env.APPFORGE_AI_MODEL), model: process.env.APPFORGE_AI_MODEL || null });
+
+  const artifactListMatch = url.pathname.match(/^\\/api\\/jobs\\/([a-f0-9-]+)\\/artifacts$/i);
+  if (artifactListMatch && req.method === "GET") {
+    const job = jobs.find(item => item.id === artifactListMatch[1]);
+    if (!job) return send(res, 404, { error: "Job not found." });
+    return send(res, 200, { artifacts: (job.artifacts ?? []).map((artifact, index) => ({ name: artifact.name, url: `/api/jobs/${job.id}/artifacts/${index}` })) });
+  }
+  const artifactDownloadMatch = url.pathname.match(/^\\/api\\/jobs\\/([a-f0-9-]+)\\/artifacts\\/(\\d+)$/i);
+  if (artifactDownloadMatch && req.method === "GET") {
+    const job = jobs.find(item => item.id === artifactDownloadMatch[1]);
+    const artifact = job?.artifacts?.[Number(artifactDownloadMatch[2])];
+    if (!job || !artifact) return send(res, 404, { error: "Build artifact not found." });
+    try {
+      const artifactBase = resolve(dataDir, "artifacts", job.id);
+      const target = resolve(process.cwd(), artifact.path);
+      if (!target.startsWith(artifactBase + sep)) throw new Error("Invalid artifact location.");
+      const info = await lstat(target);
+      if (!info.isFile() || info.isSymbolicLink() || info.size > 500 * 1024 * 1024) throw new Error("Artifact is not a regular downloadable file.");
+      res.writeHead(200, {
+        "content-type": "application/vnd.android.package-archive",
+        "content-length": info.size,
+        "content-disposition": `attachment; filename="${artifact.name.replace(/["\\\\r\\n]/g, "_")}"`,
+        "x-content-type-options": "nosniff"
+      });
+      const stream = createReadStream(target);
+      stream.on("error", () => { if (!res.headersSent) send(res, 500, { error: "Could not read build artifact." }); else res.destroy(); });
+      stream.pipe(res);
+      return;
+    } catch (error) { return send(res, 400, { error: error instanceof Error ? error.message : "Artifact download failed." }); }
+  }
+
   if (url.pathname === "/api/jobs" && req.method === "GET") return send(res, 200, { jobs });
   if (url.pathname === "/api/jobs" && req.method === "POST") {
     try {
