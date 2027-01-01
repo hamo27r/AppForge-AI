@@ -362,7 +362,7 @@ const server = createServer(async (req, res) => {
     const allowed: Record<string, JobStatus[]> = { pause: ["queued", "running"], resume: ["paused"], cancel: ["queued", "running", "paused"], retry: ["failed", "cancelled"] };
     if (!allowed[action].includes(job.status)) return send(res, 409, { error: `Cannot ${action} a ${job.status} job.` });
     if (action === "pause") { job.status = "paused"; activeControllers.get(job.id)?.abort(); }
-    if (action === "resume" || action === "retry") { job.status = "queued"; job.error = undefined; job.resultPath = undefined; }
+    if (action === "resume" || action === "retry") { job.status = "queued"; job.error = undefined; job.resultPath = undefined; if (action === "retry") job.artifacts = undefined; }
     if (action === "cancel") { job.status = "cancelled"; activeControllers.get(job.id)?.abort(); }
     log(job, `Job ${action} requested.`);
     await persistJobs();
