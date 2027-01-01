@@ -16,6 +16,7 @@ const workspaceDir = join(process.cwd(), "workspace");
 let jobs: Job[] = [];
 let projects: Project[] = [];
 let workerBusy = false;
+const activeControllers = new Map<string, AbortController>();
 
 function log(job: Job, message: string) {
   job.logs.push(`[${new Date().toISOString()}] ${message}`);
@@ -117,13 +118,15 @@ async function runWorker() {
       job.attempts += 1;
       log(job, `Worker started (attempt ${job.attempts}).`);
       await persistJobs();
+      const controller = new AbortController();
+      activeControllers.set(job.id, controller);
       try {
         if (job.taskType === "build") {
           if (!job.projectId) throw new Error("Build job is missing its project ID.");
           const root = safeProjectPath(job.projectId, "");
           log(job, "Starting isolated Docker build for the selected project.");
           await persistJobs();
-          const result = await runSandboxedBuild(root);
+          const result = await runSandboxedBuild(root, controller.signal);
           if (job.status !== "running") {
             log(job, `Build finished after job state changed to ${job.status}; result was not marked successful.`);
           } else {
@@ -142,7 +145,7 @@ async function runWorker() {
           name: targetProject.name,
           platform: targetProject.platform,
           memory: targetProject.memory
-        } : undefined);
+        } : undefined, controller.signal);
         if (job.status !== "running") {
           log(job, `Generation finished after job state changed to ${job.status}; output was not applied.`);
           await persistJobs();
@@ -185,7 +188,11 @@ async function runWorker() {
           job.status = "failed";
           job.error = error instanceof Error ? error.message : "Unknown worker error";
           log(job, `Job failed: ${job.error}`);
+        } else {
+          log(job, `Worker stopped after job state changed to ${job.status}.`);
         }
+      } finally {
+        activeControllers.delete(job.id);
       }
       await persistJobs();
     }
@@ -229,9 +236,9 @@ const server = createServer(async (req, res) => {
     const action = jobAction[2];
     const allowed: Record<string, JobStatus[]> = { pause: ["queued", "running"], resume: ["paused"], cancel: ["queued", "running", "paused"], retry: ["failed", "cancelled"] };
     if (!allowed[action].includes(job.status)) return send(res, 409, { error: `Cannot ${action} a ${job.status} job.` });
-    if (action === "pause") job.status = "paused";
+    if (action === "pause") { job.status = "paused"; activeControllers.get(job.id)?.abort(); }
     if (action === "resume" || action === "retry") { job.status = "queued"; job.error = undefined; job.resultPath = undefined; }
-    if (action === "cancel") job.status = "cancelled";
+    if (action === "cancel") { job.status = "cancelled"; activeControllers.get(job.id)?.abort(); }
     log(job, `Job ${action} requested.`);
     await persistJobs();
     if (job.status === "queued") void runWorker();
