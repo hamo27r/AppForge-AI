@@ -224,7 +224,7 @@ const server = createServer(async (req, res) => {
       return send(res, 201, { project });
     } catch (error) { return send(res, 400, { error: error instanceof Error ? error.message : "Could not create project" }); }
   }
-  const memoryMatch = url.pathname.match(/^\\/api\\/projects\\/([a-f0-9-]+)\\/memory$/i);
+  const memoryMatch = url.pathname.match(/^\/api\/projects\/([a-f0-9-]+)\/memory$/i);
   if (memoryMatch && (req.method === "GET" || req.method === "PUT")) {
     const project = projects.find(item => item.id === memoryMatch[1]);
     if (!project) return send(res, 404, { error: "Project not found" });
