@@ -137,3 +137,20 @@ Generated code is stored as text and is never executed by the API process. Andro
 - Build untrusted project code only in isolated, resource-limited workers.
 - Review generated changes and restore checkpoints when needed.
 - Require explicit approval before destructive changes, publishing or paid resource usage.
+
+
+## Interaction pattern library
+
+The workspace includes an interactive library of ten reusable UI motion patterns:
+- Toggle squash
+- Hold to confirm
+- Magnetic button
+- Tab pill glide
+- Skeleton handoff
+- Button to progress
+- Origin-aware menu
+- Search expand
+- Velocity tilt
+- Liquid heart
+
+Open **Interaction library** in the workspace to try each demo and select the patterns to include in a build brief. The selection is opt-in: AppForge adds a clear implementation instruction to the AI builder prompt, and the user reviews it before submitting. Demos are responsive and disable motion when the operating system requests reduced motion. These patterns are demonstrated in the AppForge workspace; the generated project still needs to implement the requested patterns and pass its own platform-specific tests.
