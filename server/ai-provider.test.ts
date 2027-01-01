@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createProjectPlan, generateProjectFiles, getAiProviderMetrics, type ImplementationPlan } from "./ai-provider.ts";
+import { createProjectPlan, generateProjectFiles, getAiProviderMetrics, getAiProviderStatus, type ImplementationPlan } from "./ai-provider.ts";
 
 function withProvider(run: () => Promise<void>) {
   return async () => {
@@ -97,3 +97,25 @@ test("provider metrics record real role, model, duration and outcome without req
   assert.ok(metrics.recent.some(item => item.role === "Planner" && item.model === "test-model" && item.outcome === "success"));
   assert.ok(metrics.recent.every(item => !("prompt" in item) && !("input" in item)));
 }));
+
+
+test("provider status reports safe configuration source without exposing credentials", () => {
+  const keys = ["APPFORGE_AI_API_KEY", "APPFORGE_AI_MODEL", "APPFORGE_AI_PLANNER_API_KEY", "APPFORGE_AI_PLANNER_MODEL"] as const;
+  const previous = keys.map(key => process.env[key]);
+  try {
+    process.env.APPFORGE_AI_API_KEY = "shared-secret-value";
+    process.env.APPFORGE_AI_MODEL = "shared-model";
+    delete process.env.APPFORGE_AI_PLANNER_API_KEY;
+    process.env.APPFORGE_AI_PLANNER_MODEL = "planner-model";
+    const status = getAiProviderStatus();
+    assert.deepEqual(status.agents.planner, { configured: true, model: "planner-model", configurationSource: "role-specific" });
+    assert.equal(status.agents.implementer.configurationSource, "shared");
+    assert.equal(JSON.stringify(status).includes("shared-secret-value"), false);
+    assert.equal(JSON.stringify(status).includes("API_KEY"), false);
+  } finally {
+    keys.forEach((key, index) => {
+      if (previous[index] === undefined) delete process.env[key];
+      else process.env[key] = previous[index];
+    });
+  }
+});
