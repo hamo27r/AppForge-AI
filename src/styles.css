@@ -18,3 +18,5 @@
 
 
 .memory-panel{margin-top:16px;padding:17px;border:1px solid #303a3d;border-radius:9px;background:#12191b}.memory-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}.memory-head h3{font:600 16px "Space Grotesk";margin:5px 0}.memory-head p{font-size:10px;color:#94a09e;margin:0}.memory-panel label{display:flex;flex-direction:column;gap:7px;color:#aeb9b1;font:10px var(--mono)}.memory-panel input,.memory-panel textarea{width:100%;min-width:0;padding:10px;border:1px solid #303a3d;border-radius:6px;outline:0;background:#0e1416;color:#e1e9e1;font:11px/1.6 var(--mono);resize:vertical}.memory-panel input:focus,.memory-panel textarea:focus{border-color:#9ab66b}.memory-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}.memory-updated{display:block;margin-top:12px;color:#718078;font:9px var(--mono)}@media(max-width:650px){.memory-panel{padding:12px}.memory-head{align-items:flex-start;flex-direction:column}.memory-fields{grid-template-columns:1fr}}
+
+.artifact-download{text-decoration:none}
