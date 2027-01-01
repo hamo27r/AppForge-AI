@@ -95,7 +95,7 @@ async function runWorker() {
         }
         const project: Project = {
           id: randomUUID(),
-          name: job.prompt.slice(0, 64).replace(/\\s+/g, " ").trim() || "AI generated project",
+          name: job.prompt.slice(0, 64).replace(/\s+/g, " ").trim() || "AI generated project",
           platform: "AI generated",
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString()
@@ -103,7 +103,7 @@ async function runWorker() {
         const root = join(workspaceDir, project.id);
         await mkdir(root, { recursive: true });
         for (const file of files) {
-          const normalized = file.path.replace(/\\\\/g, "/");
+          const normalized = file.path.replace(/\\/g, "/");
           const segments = normalized.split("/");
           if (!normalized || normalized.startsWith("/") || segments.some(part => !part || part === "." || part === ".." || part.startsWith("."))) {
             throw new Error(`Unsafe generated file path rejected: ${file.path}`);
