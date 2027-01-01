@@ -223,10 +223,6 @@ function App() {
       await saveManualBrief();
       return;
     }
-    if (mode === "Guided") {
-      setNotice("Guided approval mode is not available yet. Choose Auto for a full AI pipeline or Manual to edit the project yourself.");
-      return;
-    }
     const request = prompt.trim();
     if (!request) return;
     try {
@@ -236,7 +232,7 @@ function App() {
       setJobs(current => [toJob(data.job), ...current]);
       setPrompt("");
       setShowJobs(true);
-      setNotice(providerReady ? "Request queued. The AI worker will generate source files in a project workspace." : "Request queued, but generation needs server-side AI configuration. Set APPFORGE_AI_API_KEY and APPFORGE_AI_MODEL on the worker host.");
+      setNotice(mode === "Guided" ? "Planning queued. AppForge will show the plan and wait for your approval before changing any files." : providerReady ? "Request queued. The AI worker will generate source files in a project workspace." : "Request queued, but generation needs server-side AI configuration. Set APPFORGE_AI_API_KEY and APPFORGE_AI_MODEL on the worker host.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Background worker is unavailable.");
     }
