@@ -3,7 +3,7 @@ import { createReadStream } from "node:fs";
 import { copyFile, lstat, mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
-import { createProjectPlan, generateProjectFiles, type ImplementationPlan } from "./ai-provider.ts";
+import { createProjectPlan, generateProjectFiles, getAiProviderStatus, type ImplementationPlan } from "./ai-provider.ts";
 import { runSandboxedBuild } from "./sandbox.ts";
 
 type JobStatus = "queued" | "running" | "paused" | "awaiting_approval" | "completed" | "failed" | "cancelled" | "rejected";
@@ -327,7 +327,7 @@ if (jobs.some(job => job.status === "queued")) void runWorker();
 const server = createServer(async (req, res) => {
   if (req.method === "OPTIONS") return send(res, 204, {});
   const url = new URL(req.url || "/", "http://127.0.0.1:4174");
-  if (url.pathname === "/api/health" && req.method === "GET") return send(res, 200, { ok: true, worker: "online", aiProviderConfigured: Boolean(process.env.APPFORGE_AI_API_KEY && process.env.APPFORGE_AI_MODEL), model: process.env.APPFORGE_AI_MODEL || null });
+  if (url.pathname === "/api/health" && req.method === "GET") { const ai = getAiProviderStatus(); return send(res, 200, { ok: true, worker: "online", aiProviderConfigured: ai.configured, agents: ai.agents }); }
 
   const artifactListMatch = url.pathname.match(/^\/api\/jobs\/([a-f0-9-]+)\/artifacts$/i);
   if (artifactListMatch && req.method === "GET") {
