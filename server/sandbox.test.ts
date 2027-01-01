@@ -21,6 +21,16 @@ test("detects Android Gradle projects", async () => {
   });
 });
 
+test("detects Android projects using version-catalog plugin aliases", async () => {
+  await withProject(async root => {
+    await writeFile(join(root, "gradlew"), "#!/bin/sh\\n");
+    await writeFile(join(root, "settings.gradle.kts"), 'rootProject.name = "CatalogDemo"\\n');
+    await mkdir(join(root, "app"));
+    await writeFile(join(root, "app", "build.gradle.kts"), 'plugins { alias(libs.plugins.android.application) }\\nandroid { namespace = "example.app" }\\n');
+    assert.equal(await detectBuildTarget(root), "android-gradle");
+  });
+});
+
 test("detects ordinary Gradle projects", async () => {
   await withProject(async root => {
     await writeFile(join(root, "gradlew"), "#!/bin/sh\n");
