@@ -80,7 +80,7 @@ function App() {
       if (!response.ok) throw new Error(data.error || "Could not update provider assignment");
       setProviderProfiles(data.profiles || []);
       setAgentHealth(data.agents || {});
-      setProviderReady(Object.values(data.agents || {}).every((agent: { configured: boolean }) => agent.configured));
+      setProviderReady(Object.values(data.agents || {}).length > 0 && Object.values(data.agents || {}).every(agent => Boolean((agent as { configured?: boolean }).configured)));
       setNotice(`${role} provider assignment saved on this worker.`);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Could not update provider assignment");
