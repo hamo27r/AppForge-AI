@@ -3,12 +3,12 @@ import { createReadStream } from "node:fs";
 import { copyFile, lstat, mkdir, readFile, readdir, unlink, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
-import { generateProjectFiles } from "./ai-provider.ts";
+import { createProjectPlan, generateProjectFiles, type ImplementationPlan } from "./ai-provider.ts";
 import { runSandboxedBuild } from "./sandbox.ts";
 
-type JobStatus = "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
+type JobStatus = "queued" | "running" | "paused" | "awaiting_approval" | "completed" | "failed" | "cancelled";
 type JobArtifact = { name: string; path: string };
-type Job = { id: string; prompt: string; taskType?: "generate" | "build"; status: JobStatus; createdAt: string; updatedAt: string; resultPath?: string; projectId?: string; checkpointPath?: string; rolledBackAt?: string; artifacts?: JobArtifact[]; error?: string; attempts: number; logs: string[] };
+type Job = { id: string; prompt: string; taskType?: "generate" | "plan" | "build"; plan?: ImplementationPlan; status: JobStatus; createdAt: string; updatedAt: string; resultPath?: string; projectId?: string; checkpointPath?: string; rolledBackAt?: string; artifacts?: JobArtifact[]; error?: string; attempts: number; logs: string[] };
 type ProjectMemory = { summary: string; platform: string; stack: string[]; conventions: string[]; decisions: string[]; knownIssues: string[]; updatedAt: string };
 type Project = { id: string; name: string; platform: string; createdAt: string; updatedAt: string; memory?: ProjectMemory };
 const dataDir = join(process.cwd(), ".appforge");
@@ -208,6 +208,27 @@ async function runWorker() {
       const controller = new AbortController();
       activeControllers.set(job.id, controller);
       try {
+        if (job.taskType === "plan") {
+          log(job, "Preparing an implementation plan. No project files will be changed before approval.");
+          await persistJobs();
+          const targetProject = job.projectId ? projects.find(item => item.id === job.projectId) : undefined;
+          if (job.projectId && !targetProject) throw new Error("The target project no longer exists.");
+          const existingRoot = targetProject ? safeProjectPath(targetProject.id, "") : undefined;
+          const existingFiles = existingRoot ? await readProjectFilesForAI(existingRoot) : [];
+          const plan = await createProjectPlan(job.prompt, targetProject ? {
+            name: targetProject.name, platform: targetProject.platform,
+            memory: targetProject.memory, files: existingFiles
+          } : undefined, controller.signal);
+          if (job.status !== "running") {
+            log(job, "Planning finished after job state changed; no approval request was created.");
+          } else {
+            job.plan = plan;
+            job.status = "awaiting_approval";
+            log(job, "Plan is ready for review. No source files have been generated or modified.");
+          }
+          await persistJobs();
+          continue;
+        }
         if (job.taskType === "build") {
           if (!job.projectId) throw new Error("Build job is missing its project ID.");
           const root = safeProjectPath(job.projectId, "");
@@ -339,7 +360,36 @@ const server = createServer(async (req, res) => {
   }
 
   if (url.pathname === "/api/jobs" && req.method === "GET") return send(res, 200, { jobs });
+  const approveMatch = url.pathname.match(/^\\/api\\/jobs\\/([a-f0-9-]+)\\/approve$/i);
+  if (approveMatch && req.method === "POST") {
+    const job = jobs.find(item => item.id === approveMatch[1]);
+    if (!job) return send(res, 404, { error: "Job not found." });
+    if (job.status !== "awaiting_approval" || !job.plan) return send(res, 409, { error: "This job is not waiting for an approval decision." });
+    job.taskType = "generate";
+    job.status = "queued";
+    job.error = undefined;
+    log(job, "Implementation approved by the user. The worker may now generate source files.");
+    await persistJobs();
+    void runWorker();
+    return send(res, 202, { job });
+  }
+
   if (url.pathname === "/api/jobs" && req.method === "POST") {
+    try {
+      const body = await readBody(req);
+      const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
+      if (!prompt || prompt.length > 10_000) return send(res, 400, { error: "Prompt must contain 1–10,000 characters." });
+      const projectId = typeof body.projectId === "string" ? body.projectId : undefined;
+      if (projectId && !projects.some(project => project.id === projectId)) return send(res, 404, { error: "Target project not found." });
+      const mode = body.mode === "Guided" ? "Guided" : "Auto";
+      const job: Job = { id: randomUUID(), prompt, taskType: mode === "Guided" ? "plan" : "generate", projectId, status: "queued", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), attempts: 0, logs: [] };
+      log(job, mode === "Guided" ? "Guided request queued for planning only. Approval will be required before implementation." : "Request accepted and persisted in the background queue.");
+      jobs.unshift(job);
+      await persistJobs();
+      void runWorker();
+      return send(res, 202, { job });
+    } catch (error) { return send(res, 400, { error: error instanceof Error ? error.message : "Invalid request" }); }
+  }
     try {
       const body = await readBody(req);
       const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
@@ -359,7 +409,7 @@ const server = createServer(async (req, res) => {
     const job = jobs.find(item => item.id === jobAction[1]);
     if (!job) return send(res, 404, { error: "Job not found" });
     const action = jobAction[2];
-    const allowed: Record<string, JobStatus[]> = { pause: ["queued", "running"], resume: ["paused"], cancel: ["queued", "running", "paused"], retry: ["failed", "cancelled"] };
+    const allowed: Record<string, JobStatus[]> = { pause: ["queued", "running"], resume: ["paused"], cancel: ["queued", "running", "paused", "awaiting_approval"], retry: ["failed", "cancelled"] };
     if (!allowed[action].includes(job.status)) return send(res, 409, { error: `Cannot ${action} a ${job.status} job.` });
     if (action === "pause") { job.status = "paused"; activeControllers.get(job.id)?.abort(); }
     if (action === "resume" || action === "retry") { job.status = "queued"; job.error = undefined; job.resultPath = undefined; if (action === "retry") job.artifacts = undefined; }
