@@ -250,7 +250,7 @@ export async function generateProjectFiles(prompt: string, projectContext?: Proj
         interactionContract,
         JSON.stringify(projectContext)
       ].join("\n")
-    : ["New project: choose a suitable, simple stack based on the request.", ...androidBuildContract].join("\n");
+    : ["New project: choose a suitable, simple stack based on the request.", ...androidBuildContract, interactionContract].join("\n");
 
   const plan = approvedPlan ?? await createProjectPlan(prompt, projectContext, signal);
 
