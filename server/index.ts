@@ -105,20 +105,26 @@ async function runWorker() {
         }
         log(job, "Requesting project source files from the configured AI provider.");
         await persistJobs();
-        const files = await generateProjectFiles(job.prompt);
+        const targetProject = job.projectId ? projects.find(item => item.id === job.projectId) : undefined;
+        if (job.projectId && !targetProject) throw new Error("The target project no longer exists.");
+        const files = await generateProjectFiles(job.prompt, targetProject ? {
+          name: targetProject.name,
+          platform: targetProject.platform,
+          memory: targetProject.memory
+        } : undefined);
         if (job.status !== "running") {
           log(job, `Generation finished after job state changed to ${job.status}; output was not applied.`);
           await persistJobs();
           continue;
         }
-        const project: Project = {
+        const project: Project = targetProject ?? {
           id: randomUUID(),
-          name: job.prompt.slice(0, 64).replace(/\s+/g, " ").trim() || "AI generated project",
+          name: job.prompt.slice(0, 64).replace(/\\s+/g, " ").trim() || "AI generated project",
           platform: "AI generated",
           createdAt: new Date().toISOString(),
           updatedAt: new Date().toISOString()
         };
-        const root = join(workspaceDir, project.id);
+        const root = targetProject ? safeProjectPath(targetProject.id, "") : join(workspaceDir, project.id);
         await mkdir(root, { recursive: true });
         for (const file of files) {
           const normalized = file.path.replace(/\\/g, "/");
@@ -133,12 +139,13 @@ async function runWorker() {
           log(job, `Created ${normalized}`);
           await persistJobs();
         }
-        projects.unshift(project);
+        project.updatedAt = new Date().toISOString();
+        if (!targetProject) projects.unshift(project);
         await persistProjects();
         job.projectId = project.id;
         job.resultPath = `workspace/${project.id}/`;
         job.status = "completed";
-        log(job, `AI generated ${files.length} project files. No generated code was executed.`);
+        log(job, `AI generated ${files.length} project files in ${targetProject ? "the existing project" : "a new project"}. No generated code was executed.`);
       } catch (error) {
         if (job.status === "running") {
           job.status = "failed";
@@ -171,7 +178,9 @@ const server = createServer(async (req, res) => {
       const body = await readBody(req);
       const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
       if (!prompt || prompt.length > 10_000) return send(res, 400, { error: "Prompt must contain 1–10,000 characters." });
-      const job: Job = { id: randomUUID(), prompt, taskType: "generate", status: "queued", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), attempts: 0, logs: [] };
+      const projectId = typeof body.projectId === "string" ? body.projectId : undefined;
+      if (projectId && !projects.some(project => project.id === projectId)) return send(res, 404, { error: "Target project not found." });
+      const job: Job = { id: randomUUID(), prompt, taskType: "generate", projectId, status: "queued", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), attempts: 0, logs: [] };
       log(job, "Request accepted and persisted in the background queue.");
       jobs.unshift(job);
       await persistJobs();
