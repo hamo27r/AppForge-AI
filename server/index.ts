@@ -18,6 +18,10 @@ const providerRoutingFile = join(dataDir, "provider-routing.json");
 const agentRoles = ["planner", "implementer", "reviewer", "repair"] as const;
 type AgentRoleKey = typeof agentRoles[number];
 let providerRouting: Partial<Record<AgentRoleKey, string>> = {};
+const environmentProviderRouting: Partial<Record<AgentRoleKey, string>> = Object.fromEntries(agentRoles.flatMap(role => {
+  const profile = process.env[`APPFORGE_AI_${role.toUpperCase()}_PROFILE`]?.trim();
+  return profile && /^[A-Z0-9_]{1,40}$/i.test(profile) ? [[role, profile.toUpperCase()]] : [];
+}));
 function listProviderProfiles() {
   const names = new Set<string>();
   for (const key of Object.keys(process.env)) {
@@ -33,7 +37,7 @@ function listProviderProfiles() {
 function applyProviderRouting() {
   for (const role of agentRoles) {
     const key = `APPFORGE_AI_${role.toUpperCase()}_PROFILE`;
-    const profile = providerRouting[role];
+    const profile = providerRouting[role] || environmentProviderRouting[role];
     if (profile) process.env[key] = profile;
     else delete process.env[key];
   }
@@ -360,7 +364,7 @@ if (jobs.some(job => job.status === "queued")) void runWorker();
 const server = createServer(async (req, res) => {
   if (req.method === "OPTIONS") return send(res, 204, {});
   const url = new URL(req.url || "/", "http://127.0.0.1:4174");
-  if (url.pathname === "/api/health" && req.method === "GET") { const ai = getAiProviderStatus(); const metrics = await getAiProviderMetrics(); return send(res, 200, { ok: true, worker: "online", aiProviderConfigured: ai.configured, agents: ai.agents, providerMetrics: metrics }); }
+  if (url.pathname === "/api/health" && req.method === "GET") { const ai = getAiProviderStatus(); const metrics = await getAiProviderMetrics(); return send(res, 200, { ok: true, worker: "online", aiProviderConfigured: ai.configured, agents: ai.agents, providerMetrics: metrics, providerProfiles: listProviderProfiles() }); }
   if (url.pathname === "/api/provider-profiles" && req.method === "GET") {
     const ai = getAiProviderStatus();
     return send(res, 200, { profiles: listProviderProfiles(), agents: ai.agents });
