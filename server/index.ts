@@ -360,7 +360,7 @@ const server = createServer(async (req, res) => {
   }
 
   if (url.pathname === "/api/jobs" && req.method === "GET") return send(res, 200, { jobs });
-  const approveMatch = url.pathname.match(/^\\/api\\/jobs\\/([a-f0-9-]+)\\/approve$/i);
+  const approveMatch = url.pathname.match(/^\/api\/jobs\/([a-f0-9-]+)\/approve$/i);
   if (approveMatch && req.method === "POST") {
     const job = jobs.find(item => item.id === approveMatch[1]);
     if (!job) return send(res, 404, { error: "Job not found." });
