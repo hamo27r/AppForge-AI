@@ -58,6 +58,8 @@ jobs:
             --user "$(id -u):$(id -g)" -w /workspace appforge-android:ci sh -lc '
               if [ ! -f /gradle-cache/.appforge-seed-ready ]; then cp -a /opt/appforge-gradle-seed/. /gradle-cache/; fi
               export GRADLE_USER_HOME=/gradle-cache
+              export ANDROID_USER_HOME=/tmp/.android
+              mkdir -p "$ANDROID_USER_HOME"
               gradle --offline --no-daemon --stacktrace assembleDebug
               APK=app/build/outputs/apk/debug/app-debug.apk
               test -s "$APK"
