@@ -137,6 +137,7 @@ test("rejects Android projects whose Gradle wrapper does not match the pinned im
     await writeFile(join(project, "settings.gradle.kts"), 'rootProject.name = "Demo"\n');
     await writeFile(join(project, "app", "build.gradle.kts"), 'plugins { id("com.android.application") }\n');
     await writeFile(join(project, "gradle", "wrapper", "gradle-wrapper.properties"), "distributionUrl=https\\://services.gradle.org/distributions/gradle-8.9-bin.zip\n");
+    await writeFile(join(project, "gradle", "wrapper", "gradle-wrapper.jar"), "wrapper jar placeholder");
     await assert.rejects(runSandboxedBuild(project), /supports Gradle Wrapper 8.7 only/);
   });
 });
