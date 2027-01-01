@@ -3,11 +3,12 @@ import {
   Activity, ArrowUpRight, Bot, Boxes, Braces, Check, ChevronDown,
   CircleHelp, Clock3, Code2, Command, Cpu, FileCode2, Folder,
   GitBranch, Globe2, Layers3, Plus, Search, Settings2, ShieldCheck,
-  Sparkles, TerminalSquare, WandSparkles, Workflow, X
+  Save, Sparkles, TerminalSquare, WandSparkles, Workflow, X
 } from "lucide-react";
 
 type Job = { id: string; name: string; detail: string; status: "Running" | "Queued" | "Completed" | "Failed"; progress: number };
 type ApiJob = { id: string; prompt: string; status: "queued" | "running" | "completed" | "failed"; resultPath?: string; error?: string };
+type Project = { id: string; name: string; platform: string; createdAt: string; updatedAt: string };
 const API = "http://127.0.0.1:4174";
 function toJob(job: ApiJob): Job {
   return { id: job.id.slice(0, 8).toUpperCase(), name: "Project build request", detail: job.error || job.resultPath || job.prompt, status: job.status === "queued" ? "Queued" : job.status === "running" ? "Running" : job.status === "completed" ? "Completed" : "Failed", progress: job.status === "completed" ? 100 : job.status === "running" ? 55 : 0 };
@@ -25,6 +26,12 @@ function App() {
   const [active, setActive] = useState("Overview");
   const [prompt, setPrompt] = useState("");
   const [jobs, setJobs] = useState<Job[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [selectedProject, setSelectedProject] = useState<Project | null>(null);
+  const [files, setFiles] = useState<string[]>([]);
+  const [selectedFile, setSelectedFile] = useState("README.md");
+  const [fileContent, setFileContent] = useState("");
+  const [saving, setSaving] = useState(false);
   const [showJobs, setShowJobs] = useState(true);
   const [mode, setMode] = useState("Auto");
   const [notice, setNotice] = useState("The workspace shell is ready. Connect a model provider to generate and edit real project code.");
@@ -40,6 +47,53 @@ function App() {
     const timer = window.setInterval(() => { void refresh(); }, 2500);
     return () => { active = false; window.clearInterval(timer); };
   }, []);
+
+
+  async function createProject() {
+    const name = window.prompt("Project name");
+    if (!name?.trim()) return;
+    try {
+      const response = await fetch(`${API}/api/projects`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: name.trim(), platform: "Web / Mobile / Desktop" }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not create project");
+      setProjects(current => [data.project, ...current]);
+      setNotice("Project workspace created. Open it in Code Studio to edit its files.");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Project creation failed"); }
+  }
+
+  async function openProject(project: Project) {
+    try {
+      const response = await fetch(`${API}/api/projects/${project.id}/files`);
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not load project files");
+      setSelectedProject(project);
+      setFiles(data.files);
+      const first = data.files[0] || "README.md";
+      setSelectedFile(first);
+      await loadProjectFile(project, first);
+      setActive("Code studio");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not open project"); }
+  }
+
+  async function loadProjectFile(project: Project, path: string) {
+    const response = await fetch(`${API}/api/projects/${project.id}/file?path=${encodeURIComponent(path)}`);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Could not read file");
+    setSelectedFile(path);
+    setFileContent(data.content);
+  }
+
+  async function saveProjectFile() {
+    if (!selectedProject) return;
+    setSaving(true);
+    try {
+      const response = await fetch(`${API}/api/projects/${selectedProject.id}/file?path=${encodeURIComponent(selectedFile)}`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: fileContent }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not save file");
+      setNotice(`Saved ${selectedFile}`);
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Save failed"); }
+    finally { setSaving(false); }
+  }
 
   async function queueDraft() {
     const request = prompt.trim();
@@ -83,7 +137,7 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{active}</strong></div>
-          <div className="top-actions"><span className="system-status"><i/> SYSTEM READY</span><button className="icon-button" aria-label="Search"><Search size={17}/></button><button className="icon-button" aria-label="Settings"><Settings2 size={17}/></button><button className="new-project" onClick={() => setActive("AI builder")}><Plus size={16}/> New project</button></div>
+          <div className="top-actions"><span className="system-status"><i/> SYSTEM READY</span><button className="icon-button" aria-label="Search"><Search size={17}/></button><button className="icon-button" aria-label="Settings"><Settings2 size={17}/></button><button className="new-project" onClick={createProject}><Plus size={16}/> New project</button></div>
         </header>
 
         <div className="content">
@@ -98,7 +152,11 @@ function App() {
             <div className="prompt-hints"><span>TRY:</span><button onClick={() => setPrompt("Create a responsive portfolio website with a project gallery and contact form.")}>Portfolio website</button><button onClick={() => setPrompt("Create an Android and iOS task manager with offline-first sync.")}>Mobile task manager</button><button onClick={() => setPrompt("Create an AI assistant dashboard with chat, files, and usage analytics.")}>AI dashboard</button></div>
           </section>
 
-          <div className="section-title"><div><span className="eyebrow">CONTROL CENTER</span><h2>Your build environment</h2></div><button className="text-action" onClick={() => setShowJobs(v => !v)}>{showJobs ? "Hide activity" : "Show activity"} <ArrowUpRight size={14}/></button></div>
+          {active === "My projects" && <section className="workspace-panel"><div className="workspace-panel-head"><div><span className="eyebrow">YOUR WORKSPACE</span><h2>My projects</h2><p>Each project gets its own persistent file workspace.</p></div><button className="build-button" onClick={createProject}><Plus size={15}/> Create project</button></div>{projects.length ? <div className="project-grid">{projects.map(project => <button className="project-tile" key={project.id} onClick={() => void openProject(project)}><span className="project-tile-icon"><Folder size={19}/></span><b>{project.name}</b><small>{project.platform}</small><span className="project-open">Open workspace <ArrowUpRight size={13}/></span></button>)}</div> : <div className="empty-state"><Folder size={24}/><b>No projects yet</b><span>Create a project to get a file workspace and start editing.</span></div>}</section>}
+
+          {active === "Code studio" && <section className="workspace-panel"><div className="workspace-panel-head"><div><span className="eyebrow">SOURCE CONTROL</span><h2>Code studio</h2><p>{selectedProject ? selectedProject.name : "Choose a project to browse and edit its files."}</p></div>{selectedProject && <button className="build-button" onClick={saveProjectFile} disabled={saving}><Save size={15}/>{saving ? "Saving…" : "Save file"}</button>}</div>{selectedProject ? <div className="editor-layout"><aside className="file-list"><b>FILES</b>{files.map(file => <button key={file} className={file === selectedFile ? "file-item selected" : "file-item"} onClick={() => void loadProjectFile(selectedProject,file)}><FileCode2 size={14}/>{file}</button>)}</aside><div className="editor-main"><div className="editor-toolbar"><span><span className="editor-live-dot"/> {selectedFile}</span><span>TEXT EDITOR</span></div><textarea className="code-editor" aria-label={`Contents of ${selectedFile}`} spellCheck={false} value={fileContent} onChange={event => setFileContent(event.target.value)}/></div></div> : <div className="empty-state"><Code2 size={24}/><b>No project selected</b><span>Open a project from My projects to edit its files.</span><button className="text-action" onClick={() => setActive("My projects")}>Browse projects <ArrowUpRight size={14}/></button></div>}</section>}
+
+                    <div className="section-title"><div><span className="eyebrow">CONTROL CENTER</span><h2>Your build environment</h2></div><button className="text-action" onClick={() => setShowJobs(v => !v)}>{showJobs ? "Hide activity" : "Show activity"} <ArrowUpRight size={14}/></button></div>
           <section className="feature-grid">
             <article className="feature-card feature-primary"><div className="feature-top"><span className="feature-icon"><Boxes size={18}/></span><span className="card-kicker">PROJECTS</span></div><h3>One home for<br/>every product.</h3><p>Keep web, mobile, desktop and AI projects organized in one place.</p><button onClick={() => setActive("My projects")}>Explore projects <ArrowUpRight size={14}/></button><div className="card-art"><div/><div/><div/></div></article>
             <article className="feature-card"><div className="feature-top"><span className="feature-icon"><FileCode2 size={18}/></span><span className="card-kicker">CODE STUDIO</span></div><h3>Code stays<br/>in your hands.</h3><p>File explorer, editor, diffs and reviewable AI changes.</p><button onClick={() => setActive("Code studio")}>Open code studio <ArrowUpRight size={14}/></button><div className="code-art"><span>const</span> project = <b>forge()</b><br/><i>await</i> build.run()</div></article>
