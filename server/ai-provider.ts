@@ -15,6 +15,7 @@ export type ProjectContext = {
 
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { getInteractionImplementationContract } from "./interaction-patterns.ts";
 
 type ChatPayload = { choices?: Array<{ message?: { content?: string } }> };
 export type ImplementationPlan = { steps: string[]; risks?: string[] };
@@ -239,12 +240,14 @@ export async function generateProjectFiles(prompt: string, projectContext?: Proj
     "Avoid Kotlin plugins, Compose, KSP, Firebase and third-party Maven dependencies unless the user explicitly requests them; project-specific dependencies must be pre-cached for offline builds.",
     "Never claim an APK was built or tests ran unless a real build job confirms it."
   ] : [];
+  const interactionContract = getInteractionImplementationContract(prompt, projectContext?.platform || "");
   const context = projectContext
     ? [
         "Existing project context follows. Preserve its identity and architecture.",
         "Keep changes compatible with its stack and conventions. Avoid unrelated rewrites.",
         "The files array contains the current project source. Use it to make precise edits and preserve existing behavior.",
         ...androidBuildContract,
+        interactionContract,
         JSON.stringify(projectContext)
       ].join("\n")
     : ["New project: choose a suitable, simple stack based on the request.", ...androidBuildContract].join("\n");
