@@ -55,6 +55,44 @@ async function askAgent<T>(
   catch { throw new Error(`${role} agent returned invalid JSON.`); }
 }
 
+type AgentRole = "Planner" | "Implementer" | "Reviewer" | "Repair";
+
+function getAgentConfig(role: AgentRole) {
+  const prefix = `APPFORGE_AI_${role.toUpperCase()}`;
+  const config = {
+    baseUrl: (process.env[`${prefix}_BASE_URL`] || process.env.APPFORGE_AI_BASE_URL || "https://api.openai.com/v1").replace(/\\/+$/, ""),
+    apiKey: process.env[`${prefix}_API_KEY`] || process.env.APPFORGE_AI_API_KEY,
+    model: process.env[`${prefix}_MODEL`] || process.env.APPFORGE_AI_MODEL
+  };
+  if (!config.apiKey || !config.model) {
+    throw new ProviderConfigurationError(
+      `AI provider for ${role} is not configured. Set APPFORGE_AI_${role.toUpperCase()}_API_KEY and APPFORGE_AI_${role.toUpperCase()}_MODEL, or use the shared APPFORGE_AI_API_KEY and APPFORGE_AI_MODEL settings.`
+    );
+  }
+  return config as { baseUrl: string; apiKey: string; model: string };
+}
+
+async function askRoleAgent<T>(
+  role: AgentRole, instructions: string, input: string, signal?: AbortSignal
+): Promise<T> {
+  const config = getAgentConfig(role);
+  return askAgent<T>(config.baseUrl, config.apiKey, config.model, role, instructions, input, signal);
+}
+
+export function getAiProviderStatus() {
+  const roles: AgentRole[] = ["Planner", "Implementer", "Reviewer", "Repair"];
+  const agents = Object.fromEntries(roles.map(role => {
+    const prefix = `APPFORGE_AI_${role.toUpperCase()}`;
+    const model = process.env[`${prefix}_MODEL`] || process.env.APPFORGE_AI_MODEL || null;
+    const configured = Boolean((process.env[`${prefix}_API_KEY`] || process.env.APPFORGE_AI_API_KEY) && model);
+    return [role.toLowerCase(), { configured, model }];
+  }));
+  return {
+    configured: roles.every(role => agents[role.toLowerCase() as keyof typeof agents].configured),
+    agents
+  };
+}
+
 function validateFiles(value: unknown): GeneratedFile[] {
   if (!value || typeof value !== "object" || !Array.isArray((value as { files?: unknown }).files)) {
     throw new Error("Implementer response must contain a files array.");
@@ -82,12 +120,6 @@ function validateFiles(value: unknown): GeneratedFile[] {
 }
 
 export async function createProjectPlan(prompt: string, projectContext?: ProjectContext, signal?: AbortSignal): Promise<ImplementationPlan> {
-  const apiKey = process.env.APPFORGE_AI_API_KEY;
-  const model = process.env.APPFORGE_AI_MODEL;
-  const baseUrl = (process.env.APPFORGE_AI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
-  if (!apiKey || !model) {
-    throw new ProviderConfigurationError("AI provider is not configured. Set APPFORGE_AI_API_KEY and APPFORGE_AI_MODEL on the server.");
-  }
   const wantsAndroid = /\bandroid\b|\bapk\b/i.test(prompt) || /android/i.test(projectContext?.platform || "");
   const androidContract = wantsAndroid ? [
     "Target Android SDK 35, JDK 17, Android Gradle Plugin 8.6.1 and Gradle 8.7.",
@@ -97,8 +129,8 @@ export async function createProjectPlan(prompt: string, projectContext?: Project
   const context = projectContext
     ? ["Preserve the existing project identity, architecture, stack and conventions.", ...androidContract, JSON.stringify(projectContext)].join("\n")
     : ["Choose a suitable, simple stack for the request.", ...androidContract].join("\n");
-  const plan = await askAgent<ImplementationPlan>(
-    baseUrl, apiKey, model, "Planner",
+  const plan = await askRoleAgent<ImplementationPlan>(
+    "Planner",
     "Create a concise implementation plan. Return {steps: string[], risks: string[]}. Do not write code. Limit to 12 steps.",
     `USER REQUEST:\n${prompt}\n\nPROJECT CONTEXT:\n${context}`, signal
   );
@@ -111,15 +143,6 @@ export async function createProjectPlan(prompt: string, projectContext?: Project
 }
 
 export async function generateProjectFiles(prompt: string, projectContext?: ProjectContext, signal?: AbortSignal, approvedPlan?: ImplementationPlan): Promise<GeneratedFile[]> {
-  const apiKey = process.env.APPFORGE_AI_API_KEY;
-  const model = process.env.APPFORGE_AI_MODEL;
-  const baseUrl = (process.env.APPFORGE_AI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, "");
-  if (!apiKey || !model) {
-    throw new ProviderConfigurationError(
-      "AI provider is not configured. Set APPFORGE_AI_API_KEY and APPFORGE_AI_MODEL on the server; never put credentials in the browser or Git repository."
-    );
-  }
-
   const wantsAndroid = /\bandroid\b|\bapk\b/i.test(prompt) || /android/i.test(projectContext?.platform || "");
   const androidBuildContract = wantsAndroid ? [
     "AppForge Android build contract: JDK 17, Android SDK 35, Android Gradle Plugin 8.6.1 and system Gradle 8.7 are available in the build image.",
@@ -142,8 +165,8 @@ export async function generateProjectFiles(prompt: string, projectContext?: Proj
   const plan = approvedPlan ?? await createProjectPlan(prompt, projectContext, signal);
 
   // Implementer: produce only the files required by the plan.
-  const implementerOutput = await askAgent<unknown>(
-    baseUrl, apiKey, model, "Implementer",
+  const implementerOutput = await askRoleAgent<unknown>(
+    "Implementer",
     [
       "Implement the request according to the plan.",
       "Return {files:[{path:string,content:string}]}.",
@@ -164,8 +187,8 @@ export async function generateProjectFiles(prompt: string, projectContext?: Proj
     if (!file.content.trim()) staticIssues.push(`File is empty: ${file.path}`);
   }
   if (staticIssues.length) {
-    const repairOutput = await askAgent<unknown>(
-      baseUrl, apiKey, model, "Repair",
+    const repairOutput = await askRoleAgent<unknown>(
+      "Repair",
       "Fix the listed static validation issues. Return {files:[{path:string,content:string}]}. Preserve all valid work and do not claim tests ran.",
       `REQUEST:\n${prompt}\n\nPLAN:\n${JSON.stringify(plan)}\n\nISSUES:\n${JSON.stringify(staticIssues)}\n\nCURRENT FILES:\n${JSON.stringify(files)}`, signal
     );
@@ -174,8 +197,8 @@ export async function generateProjectFiles(prompt: string, projectContext?: Proj
 
   // Reviewer: one independent review pass; if necessary, the repair agent gets one bounded retry.
   const reviewInput = () => `REQUEST:\n${prompt}\n\nPLAN:\n${JSON.stringify(plan)}\n\nPROJECT CONTEXT:\n${context}\n\nFILES:\n${JSON.stringify(files)}`;
-  let review = await askAgent<Review>(
-    baseUrl, apiKey, model, "Reviewer",
+  let review = await askRoleAgent<Review>(
+    "Reviewer",
     "Review correctness, consistency with the plan, compatibility with project context, and obvious security issues. Return {approved:boolean,issues:string[]}. Do not claim tests ran.",
     reviewInput(), signal
   );
@@ -190,8 +213,8 @@ export async function generateProjectFiles(prompt: string, projectContext?: Proj
       `${reviewInput()}\n\nREVIEW ISSUES:\n${JSON.stringify(review.issues)}`, signal
     );
     files = validateFiles(repaired);
-    review = await askAgent<Review>(
-      baseUrl, apiKey, model, "Reviewer",
+    review = await askRoleAgent<Review>(
+      "Reviewer",
       "Re-review the repaired files. Return {approved:boolean,issues:string[]}. Do not claim tests ran.",
       reviewInput(), signal
     );
