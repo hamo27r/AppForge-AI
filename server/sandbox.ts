@@ -72,7 +72,6 @@ export async function runSandboxedBuild(projectRoot: string, signal?: AbortSigna
       terminate();
       if (!settled) {
         settled = true;
-        cleanup();
         reject(new Error(`Sandbox build timed out after 5 minutes.\n${output}`));
       }
     }, 300_000);
