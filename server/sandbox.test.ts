@@ -23,10 +23,10 @@ test("detects Android Gradle projects", async () => {
 
 test("detects Android projects using version-catalog plugin aliases", async () => {
   await withProject(async root => {
-    await writeFile(join(root, "gradlew"), "#!/bin/sh\\n");
-    await writeFile(join(root, "settings.gradle.kts"), 'rootProject.name = "CatalogDemo"\\n');
+    await writeFile(join(root, "gradlew"), "#!/bin/sh\n");
+    await writeFile(join(root, "settings.gradle.kts"), 'rootProject.name = "CatalogDemo"\n');
     await mkdir(join(root, "app"));
-    await writeFile(join(root, "app", "build.gradle.kts"), 'plugins { alias(libs.plugins.android.application) }\\nandroid { namespace = "example.app" }\\n');
+    await writeFile(join(root, "app", "build.gradle.kts"), 'plugins { alias(libs.plugins.android.application) }\nandroid { namespace = "example.app" }\n');
     assert.equal(await detectBuildTarget(root), "android-gradle");
   });
 });
@@ -71,7 +71,7 @@ async function withMockDocker(run: (root: string, argsFile: string) => Promise<v
   await mkdir(bin);
   const argsFile = join(root, "docker-args.txt");
   const docker = join(bin, "docker");
-  await writeFile(docker, '#!/bin/sh\\nprintf "%s\\n" "$@" > "$APPFORGE_TEST_DOCKER_ARGS_FILE"\\necho "mock build complete"\\n');
+  await writeFile(docker, '#!/bin/sh\nprintf "%s\n" "$@" > "$APPFORGE_TEST_DOCKER_ARGS_FILE"\necho "mock build complete"\n');
   await chmod(docker, 0o755);
   const oldPath = process.env.PATH;
   const oldArgs = process.env.APPFORGE_TEST_DOCKER_ARGS_FILE;
@@ -93,7 +93,7 @@ test("runs Node builds in a network-disabled Docker container", async () => {
     const result = await runSandboxedBuild(project);
     const args = await readFile(argsFile, "utf8");
     assert.match(result.command, /node build/);
-    assert.match(args, /--network\\nnone/);
+    assert.match(args, /--network\nnone/);
     assert.match(args, /node:22-alpine/);
     assert.match(args, /npm run build/);
   });
@@ -103,9 +103,9 @@ test("runs Android builds offline with a per-project Gradle cache", async () => 
   await withMockDocker(async (root, argsFile) => {
     const project = join(root, "android-project");
     await mkdir(join(project, "app"), { recursive: true });
-    await writeFile(join(project, "gradlew"), "#!/bin/sh\\n");
-    await writeFile(join(project, "settings.gradle.kts"), 'rootProject.name = "Demo"\\n');
-    await writeFile(join(project, "app", "build.gradle.kts"), 'plugins { id("com.android.application") }\\n');
+    await writeFile(join(project, "gradlew"), "#!/bin/sh\n");
+    await writeFile(join(project, "settings.gradle.kts"), 'rootProject.name = "Demo"\n');
+    await writeFile(join(project, "app", "build.gradle.kts"), 'plugins { id("com.android.application") }\n');
     const previousImage = process.env.APPFORGE_ANDROID_SANDBOX_IMAGE;
     process.env.APPFORGE_ANDROID_SANDBOX_IMAGE = "appforge-android-test:local";
     try {
@@ -113,7 +113,7 @@ test("runs Android builds offline with a per-project Gradle cache", async () => 
       const args = await readFile(argsFile, "utf8");
       assert.match(result.command, /android-gradle build/);
       assert.match(args, /appforge-android-test:local/);
-      assert.match(args, /--network\\nnone/);
+      assert.match(args, /--network\nnone/);
       assert.match(args, /--offline/);
       assert.match(args, /assembleDebug/);
       assert.match(args, /\\/gradle-cache/);
