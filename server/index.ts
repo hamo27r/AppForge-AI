@@ -241,7 +241,7 @@ const server = createServer(async (req, res) => {
   if (rollbackMatch && req.method === "POST") {
     const job = jobs.find(item => item.id === rollbackMatch[1]);
     if (!job) return send(res, 404, { error: "Job not found." });
-    if (job.status !== "completed" || !job.projectId || !job.checkpointPath || job.rolledBackAt) {
+    if ((job.status !== "completed" && job.status !== "failed") || !job.projectId || !job.checkpointPath || job.rolledBackAt) {
       return send(res, 409, { error: "This job has no available recovery checkpoint." });
     }
     try {
@@ -282,6 +282,8 @@ const server = createServer(async (req, res) => {
         }
       }
       job.rolledBackAt = new Date().toISOString();
+      const restoredProject = projects.find(item => item.id === job.projectId);
+      if (restoredProject) { restoredProject.updatedAt = job.rolledBackAt; await persistProjects(); }
       log(job, "Project files restored from the pre-generation checkpoint.");
       await persistJobs();
       return send(res, 200, { restored: true, job });
