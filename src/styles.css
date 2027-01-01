@@ -13,3 +13,5 @@
 .job-controls{display:flex;align-items:center;gap:4px}.job-controls button{width:25px;height:25px;display:grid;place-items:center;border:1px solid #39463b;border-radius:5px;background:#1b2420;color:#b8c6b2}.job-controls button:hover{border-color:var(--acid);color:var(--acid)}.job-logs{flex-basis:100%;margin:0 0 0 40px;color:#9ba89d;font:9px var(--mono)}.job-logs summary{cursor:pointer;color:#a9b99e}.job-logs pre{max-height:130px;overflow:auto;white-space:pre-wrap;background:#101517;border:1px solid #2a3431;border-radius:6px;padding:9px;color:#b5c4b4;font:9px/1.6 var(--mono)}.job-row{flex-wrap:wrap}@media(max-width:650px){.job-controls{gap:2px}.job-controls button{width:22px;height:22px}.job-logs{margin-left:0}}
 
 .job-extra{flex-basis:100%;display:flex;align-items:center;gap:12px;margin-left:40px}.job-extra .job-logs{margin:0;flex:1}.job-extra .text-action{font-size:10px;white-space:nowrap}@media(max-width:650px){.job-extra{margin-left:0;align-items:flex-start;flex-direction:column}}
+
+.system-status.setup-needed{color:#d9a96a}.system-status.setup-needed i{background:#d9a96a;box-shadow:0 0 10px #d9a96a66}
