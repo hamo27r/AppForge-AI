@@ -57,7 +57,7 @@ For Android projects, build the bundled pinned toolchain image once on the worke
 docker build -f docker/android/Dockerfile -t appforge-android:gradle-8.7-agp-8.6.1 docker/android
 ```
 
-The image contains JDK 17, Android SDK 35, Android build tools 34/35, Gradle Wrapper 8.7, and a prewarmed Android Gradle Plugin 8.6.1 smoke-build cache. `APPFORGE_ANDROID_SANDBOX_IMAGE` can override the default image tag. The worker currently accepts Android projects whose `gradle-wrapper.properties` declares Gradle 8.7, then runs `./gradlew --offline --no-daemon assembleDebug` with networking disabled. The per-project Gradle cache is stored under `.appforge/gradle-cache` and seeded from the trusted image. Additional libraries or plugin versions unique to a project must already be present in that project cache; the worker deliberately does not fetch arbitrary project dependencies over the network. A real Android toolchain smoke APK is built in CI. For non-Android JVM projects, configure `APPFORGE_GRADLE_SANDBOX_IMAGE`; the worker runs the Gradle `build` task offline.
+The image contains JDK 17, Android SDK 35, Android build tools 34/35, Gradle Wrapper 8.7, and a prewarmed Android Gradle Plugin 8.6.1 smoke-build cache. `APPFORGE_ANDROID_SANDBOX_IMAGE` can override the default image tag. The worker supports projects with Gradle Wrapper 8.7 when the wrapper JAR is present. If no wrapper JAR is supplied (common for AI-generated source-only projects), it uses the image’s pinned system Gradle 8.7. The worker runs `assembleDebug` offline with networking disabled. The per-project Gradle cache is stored under `.appforge/gradle-cache` and seeded from the trusted image. Additional libraries or plugin versions unique to a project must already be present in that project cache; the worker deliberately does not fetch arbitrary project dependencies over the network. A real Android toolchain smoke APK is built in CI. For non-Android JVM projects, configure `APPFORGE_GRADLE_SANDBOX_IMAGE`; the worker runs the Gradle `build` task offline.
 
 ## Configure an AI provider
 
@@ -77,7 +77,7 @@ The worker is a separate server process. Queued tasks continue after the browser
 
 Pausing an active AI request aborts that request; resuming queues the task again from the beginning. Cancelling an active Docker build asks Docker to stop its container and terminates the build process. A pre-change checkpoint is stored before generated files are applied and can be restored from the job row. Checkpoints are stored on the worker host under `.appforge/checkpoints`.
 
-Generated code is stored as text and is never executed by the API process. Android Gradle builds use the pinned Android SDK image described above and capture generated APKs as downloadable background-job artifacts. The bundled image is verified by a real smoke APK build in CI. Projects that need uncached third-party dependencies fail safely in offline mode until their dependencies are prepared through a trusted process. iOS and desktop packaging pipelines are not implemented yet.
+Generated code is stored as text and is never executed by the API process. Android Gradle builds use the pinned Android SDK image described above and capture generated APKs as downloadable links in the Background activity panel. The bundled image is verified by a real smoke APK build in CI. Projects that need uncached third-party dependencies fail safely in offline mode until their dependencies are prepared through a trusted process. iOS and desktop packaging pipelines are not implemented yet.
 
 ## Important limitations
 
