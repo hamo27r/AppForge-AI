@@ -180,7 +180,43 @@ function App() {
     finally { setSaving(false); }
   }
 
+  async function saveManualBrief() {
+    if (!selectedProject) {
+      setNotice("Manual mode needs an open project. Create or open a project first, then save your brief here.");
+      setActive("My projects");
+      return;
+    }
+    const request = prompt.trim();
+    if (!request) return;
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const path = `APPFORGE_TASK_${stamp}.md`;
+    const content = `# Manual build brief\n\n${request}\n\nThis brief was saved in Manual mode. No AI generation was started.\n`;
+    try {
+      const response = await fetch(`${API}/api/projects/${selectedProject.id}/file?path=${encodeURIComponent(path)}`, {
+        method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ content })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not save manual brief");
+      setFiles(current => [...new Set([...current, path])].sort());
+      setSelectedFile(path);
+      setFileContent(content);
+      setPrompt("");
+      setActive("Code studio");
+      setNotice("Manual brief saved in Code Studio. No AI generation or background build was started.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not save manual brief");
+    }
+  }
+
   async function queueDraft() {
+    if (mode === "Manual") {
+      await saveManualBrief();
+      return;
+    }
+    if (mode === "Guided") {
+      setNotice("Guided approval mode is not available yet. Choose Auto for a full AI pipeline or Manual to edit the project yourself.");
+      return;
+    }
     const request = prompt.trim();
     if (!request) return;
     try {
@@ -233,7 +269,7 @@ function App() {
 
           <section className="builder-panel">
             <div className="panel-heading"><div className="panel-icon"><WandSparkles size={18}/></div><div><h2>Start with an idea</h2><p>Describe what you want to build. Refine the plan before code changes are applied.</p></div><span className="beta-tag">{providerReady ? "MODEL READY" : "MODEL NOT CONFIGURED"}</span></div>
-            <div className="prompt-wrap"><textarea value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="I want to build a cross-platform habit tracker with accounts, reminders, and a clean dashboard…" rows={3}/><div className="prompt-footer"><div className="mode-select"><span>BUILD MODE</span><select value={mode} onChange={e => setMode(e.target.value)} aria-label="Build mode"><option>Auto</option><option>Guided</option><option>Manual</option></select><ChevronDown size={13}/></div><button className="build-button" onClick={queueDraft} disabled={!prompt.trim()}><Sparkles size={16}/> Create build request <ArrowUpRight size={15}/></button></div></div>
+            <div className="prompt-wrap"><textarea value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="I want to build a cross-platform habit tracker with accounts, reminders, and a clean dashboard…" rows={3}/><div className="prompt-footer"><div className="mode-select"><span>BUILD MODE</span><select value={mode} onChange={e => setMode(e.target.value)} aria-label="Build mode"><option>Auto</option><option value="Guided" disabled>Guided (coming soon)</option><option>Manual</option></select><ChevronDown size={13}/></div><button className="build-button" onClick={queueDraft} disabled={!prompt.trim() || mode === "Guided"}><Sparkles size={16}/> {mode === "Manual" ? "Save brief to Code Studio" : mode === "Guided" ? "Guided mode coming soon" : "Create build request"} <ArrowUpRight size={15}/></button></div></div>
             <div className="prompt-hints"><span>TRY:</span><button onClick={() => setPrompt("Create a responsive portfolio website with a project gallery and contact form.")}>Portfolio website</button><button onClick={() => setPrompt("Create an Android and iOS task manager with offline-first sync.")}>Mobile task manager</button><button onClick={() => setPrompt("Create an AI assistant dashboard with chat, files, and usage analytics.")}>AI dashboard</button></div>
           </section>
 
