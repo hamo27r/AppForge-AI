@@ -3,9 +3,10 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { generateProjectFiles } from "./ai-provider.ts";
+import { runSandboxedBuild } from "./sandbox.ts";
 
 type JobStatus = "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
-type Job = { id: string; prompt: string; status: JobStatus; createdAt: string; updatedAt: string; resultPath?: string; projectId?: string; error?: string; attempts: number; logs: string[] };
+type Job = { id: string; prompt: string; taskType?: "generate" | "build"; status: JobStatus; createdAt: string; updatedAt: string; resultPath?: string; projectId?: string; error?: string; attempts: number; logs: string[] };
 type Project = { id: string; name: string; platform: string; createdAt: string; updatedAt: string };
 const dataDir = join(process.cwd(), ".appforge");
 const jobsFile = join(dataDir, "jobs.json");
@@ -85,6 +86,22 @@ async function runWorker() {
       log(job, `Worker started (attempt ${job.attempts}).`);
       await persistJobs();
       try {
+        if (job.taskType === "build") {
+          if (!job.projectId) throw new Error("Build job is missing its project ID.");
+          const root = safeProjectPath(job.projectId, "");
+          log(job, "Starting isolated Docker build for the selected project.");
+          await persistJobs();
+          const result = await runSandboxedBuild(root);
+          if (job.status !== "running") {
+            log(job, `Build finished after job state changed to ${job.status}; result was not marked successful.`);
+          } else {
+            job.status = "completed";
+            log(job, `Sandbox build passed. ${result.command}`);
+            if (result.output) log(job, result.output.slice(-3000));
+          }
+          await persistJobs();
+          continue;
+        }
         log(job, "Requesting project source files from the configured AI provider.");
         await persistJobs();
         const files = await generateProjectFiles(job.prompt);
@@ -153,7 +170,7 @@ const server = createServer(async (req, res) => {
       const body = await readBody(req);
       const prompt = typeof body.prompt === "string" ? body.prompt.trim() : "";
       if (!prompt || prompt.length > 10_000) return send(res, 400, { error: "Prompt must contain 1–10,000 characters." });
-      const job: Job = { id: randomUUID(), prompt, status: "queued", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), attempts: 0, logs: [] };
+      const job: Job = { id: randomUUID(), prompt, taskType: "generate", status: "queued", createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), attempts: 0, logs: [] };
       log(job, "Request accepted and persisted in the background queue.");
       jobs.unshift(job);
       await persistJobs();
@@ -175,6 +192,21 @@ const server = createServer(async (req, res) => {
     await persistJobs();
     if (job.status === "queued") void runWorker();
     return send(res, 200, { job });
+  }
+  const buildMatch = url.pathname.match(/^\/api\/projects\/([a-f0-9-]+)\/build$/i);
+  if (buildMatch && req.method === "POST") {
+    const project = projects.find(item => item.id === buildMatch[1]);
+    if (!project) return send(res, 404, { error: "Project not found" });
+    const job: Job = {
+      id: randomUUID(), prompt: `Build project: ${project.name}`, taskType: "build",
+      projectId: project.id, status: "queued", createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(), attempts: 0, logs: []
+    };
+    log(job, "Build request accepted and persisted.");
+    jobs.unshift(job);
+    await persistJobs();
+    void runWorker();
+    return send(res, 202, { job });
   }
   if (url.pathname === "/api/projects" && req.method === "GET") return send(res, 200, { projects });
   if (url.pathname === "/api/projects" && req.method === "POST") {
