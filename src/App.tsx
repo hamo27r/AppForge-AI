@@ -1,17 +1,17 @@
 import { useEffect, useState } from "react";
 import {
-  Activity, ArrowUpRight, Bot, Boxes, Braces, Check, ChevronDown,
+  Activity, ArrowUpRight, Bot, Boxes, Braces, Check, ChevronDown, Pause, Play, Ban, RotateCcw,
   CircleHelp, Clock3, Code2, Command, Cpu, FileCode2, Folder,
   GitBranch, Globe2, Layers3, Plus, Search, Settings2, ShieldCheck,
   Save, Sparkles, TerminalSquare, WandSparkles, Workflow, X
 } from "lucide-react";
 
-type Job = { id: string; name: string; detail: string; status: "Running" | "Queued" | "Completed" | "Failed"; progress: number };
-type ApiJob = { id: string; prompt: string; status: "queued" | "running" | "completed" | "failed"; resultPath?: string; error?: string };
+type Job = { id: string; rawId: string; name: string; detail: string; status: "Running" | "Queued" | "Paused" | "Completed" | "Failed" | "Cancelled"; progress: number; logs: string[]; attempts: number };
+type ApiJob = { id: string; prompt: string; status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled"; resultPath?: string; error?: string; logs?: string[]; attempts?: number };
 type Project = { id: string; name: string; platform: string; createdAt: string; updatedAt: string };
 const API = "http://127.0.0.1:4174";
 function toJob(job: ApiJob): Job {
-  return { id: job.id.slice(0, 8).toUpperCase(), name: "Project build request", detail: job.error || job.resultPath || job.prompt, status: job.status === "queued" ? "Queued" : job.status === "running" ? "Running" : job.status === "completed" ? "Completed" : "Failed", progress: job.status === "completed" ? 100 : job.status === "running" ? 55 : 0 };
+  return { id: job.id.slice(0, 8).toUpperCase(), rawId: job.id, name: "Project build request", detail: job.error || job.resultPath || job.prompt, status: job.status === "queued" ? "Queued" : job.status === "running" ? "Running" : job.status === "paused" ? "Paused" : job.status === "completed" ? "Completed" : job.status === "cancelled" ? "Cancelled" : "Failed", progress: job.status === "completed" ? 100 : job.status === "running" ? 55 : 0, logs: job.logs || [], attempts: job.attempts || 0 };
 }
 
 const nav = [
@@ -48,6 +48,16 @@ function App() {
     return () => { active = false; window.clearInterval(timer); };
   }, []);
 
+
+  async function controlJob(job: Job, action: "pause" | "resume" | "cancel" | "retry") {
+    try {
+      const response = await fetch(`${API}/api/jobs/${job.rawId}/${action}`, { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `Could not ${action} job`);
+      setJobs(current => current.map(item => item.rawId === job.rawId ? toJob(data.job) : item));
+      setNotice(`Job ${action} request accepted.`);
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Job action failed"); }
+  }
 
   async function createProject() {
     const name = window.prompt("Project name");
@@ -180,7 +190,7 @@ function App() {
             <article className="feature-card"><div className="feature-top"><span className="feature-icon"><Cpu size={18}/></span><span className="card-kicker">MODEL ROUTER</span></div><h3>Choose the<br/>right intelligence.</h3><p>Bring multiple providers and route tasks by capability, speed and cost.</p><button onClick={() => setNotice("Model routing is planned. No provider is connected yet.")}>Model settings <ArrowUpRight size={14}/></button><div className="model-art"><span>AI</span><span>LLM</span><span>LOCAL</span></div></article>
           </section>
 
-          {showJobs && <section className="jobs-panel"><div className="jobs-heading"><div><span className="eyebrow">KEEP WORK MOVING</span><h2>Background activity</h2></div><span className="queue-count"><i/>{jobs.length} SAVED JOBS</span></div><div className="job-list">{jobs.map(job => <div className="job-row" key={job.id}><div className="job-symbol">{job.status === "Completed" ? <Check size={16}/> : job.status === "Running" ? <Activity size={16}/> : <Clock3 size={16}/>}</div><div className="job-info"><b>{job.name}</b><small>{job.detail}</small></div><div className="job-progress"><div><span style={{width: `${job.progress}%`}}/></div><small>{job.status === "Running" ? `${job.progress}%` : job.status}</small></div><span className={job.status === "Running" ? "job-state running" : job.status === "Failed" ? "job-state failed" : "job-state"}>{job.status}</span></div>)}</div><p className="jobs-note"><ShieldCheck size={14}/> Jobs are stored on the server and continue after the browser closes while the worker host remains online. Current worker saves project briefs; AI code generation is the next integration.</p></section>}
+          {showJobs && <section className="jobs-panel"><div className="jobs-heading"><div><span className="eyebrow">KEEP WORK MOVING</span><h2>Background activity</h2></div><span className="queue-count"><i/>{jobs.length} SAVED JOBS</span></div><div className="job-list">{jobs.map(job => <div className="job-row" key={job.id}><div className="job-symbol">{job.status === "Completed" ? <Check size={16}/> : job.status === "Running" ? <Activity size={16}/> : <Clock3 size={16}/>}</div><div className="job-info"><b>{job.name}</b><small>{job.detail}</small><small>Attempt {job.attempts} · {job.logs.length} log entries</small></div><div className="job-progress"><div><span style={{width: `${job.progress}%`}}/></div><small>{job.status === "Running" ? `${job.progress}%` : job.status}</small></div><span className={job.status === "Running" ? "job-state running" : job.status === "Failed" || job.status === "Cancelled" ? "job-state failed" : "job-state"}>{job.status}</span><div className="job-controls">{(job.status === "Running" || job.status === "Queued") && <button title="Pause" onClick={() => void controlJob(job,"pause")}><Pause size={13}/></button>}{job.status === "Paused" && <button title="Resume" onClick={() => void controlJob(job,"resume")}><Play size={13}/></button>}{(job.status === "Running" || job.status === "Queued" || job.status === "Paused") && <button title="Cancel" onClick={() => void controlJob(job,"cancel")}><Ban size={13}/></button>}{(job.status === "Failed" || job.status === "Cancelled") && <button title="Retry" onClick={() => void controlJob(job,"retry")}><RotateCcw size={13}/></button>}</div><details className="job-logs"><summary>Logs</summary><pre>{job.logs.join("\n") || "No logs yet."}</pre></details></div>)}</div><p className="jobs-note"><ShieldCheck size={14}/> Jobs are stored on the server and continue after the browser closes while the worker host remains online. Current worker saves project briefs; AI code generation is the next integration.</p></section>}
 
           <div className="bottom-strip"><div><GitBranch size={15}/><span>main</span><b>·</b><span>AppForge-AI</span></div><div><Globe2 size={15}/> Multi-platform by design <span className="strip-dot">•</span><TerminalSquare size={15}/> Code-first control</div></div>
         </div>
