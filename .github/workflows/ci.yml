@@ -5,13 +5,21 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+# Never cancel an in-progress CI run when another commit is pushed.
+concurrency:
+  group: appforge-ci-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   web-build:
+    name: Validate and build AppForge-AI
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - name: Check out source
         uses: actions/checkout@v4
