@@ -12,6 +12,7 @@ type ApiJob = { id: string; prompt: string; status: "queued" | "running" | "paus
 type Project = { id: string; name: string; platform: string; createdAt: string; updatedAt: string };
 type ProjectMemory = { summary: string; platform: string; stack: string[]; conventions: string[]; decisions: string[]; knownIssues: string[]; updatedAt?: string };
 type AgentHealth = Record<string, { configured: boolean; model: string | null; configurationSource?: "profile" | "role-specific" | "shared" | "missing"; profile?: string | null }>;
+type ProviderProfile = { name: string; model: string | null; configured: boolean };
 type ProviderMetrics = { sampleSize: number; agents: Array<{ role: string; model: string; calls: number; successes: number; errors: number; averageDurationMs: number }>; recent: Array<{ at: string; role: string; model: string; durationMs: number; outcome: "success" | "error" }> };
 const API = "http://127.0.0.1:4174";
 function toJob(job: ApiJob): Job {
@@ -41,6 +42,8 @@ function App() {
   const [providerReady, setProviderReady] = useState(false);
   const [agentHealth, setAgentHealth] = useState<AgentHealth>({});
   const [providerMetrics, setProviderMetrics] = useState<ProviderMetrics>({ sampleSize: 0, agents: [], recent: [] });
+  const [providerProfiles, setProviderProfiles] = useState<ProviderProfile[]>([]);
+  const [profileSaving, setProfileSaving] = useState<string | null>(null);
   const [showJobs, setShowJobs] = useState(true);
   const [mode, setMode] = useState("Auto");
   const [notice, setNotice] = useState("The workspace shell is ready. Connect a model provider to generate and edit real project code.");
@@ -54,7 +57,7 @@ function App() {
     });
     void refresh();
     const refreshHealth = () => fetch(API + "/api/health").then(response => response.json()).then(data => {
-      if (active) { setProviderReady(Boolean(data.aiProviderConfigured)); setAgentHealth(data.agents || {}); setProviderMetrics(data.providerMetrics || { sampleSize: 0, agents: [], recent: [] }); }
+      if (active) { setProviderReady(Boolean(data.aiProviderConfigured)); setAgentHealth(data.agents || {}); setProviderMetrics(data.providerMetrics || { sampleSize: 0, agents: [], recent: [] }); setProviderProfiles(data.providerProfiles || []); }
     }).catch(() => { if (active) setProviderReady(false); });
     void refreshHealth();
     const refreshProjects = () => fetch(`${API}/api/projects`).then(response => response.json()).then(data => {
@@ -65,6 +68,24 @@ function App() {
     return () => { active = false; window.clearInterval(timer); };
   }, []);
 
+
+  async function assignProviderProfile(role: string, profile: string) {
+    setProfileSaving(role);
+    try {
+      const response = await fetch(`${API}/api/provider-profiles/assignment`, {
+        method: "PUT", headers: { "content-type": "application/json" },
+        body: JSON.stringify({ role, profile: profile || null })
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not update provider assignment");
+      setProviderProfiles(data.profiles || []);
+      setAgentHealth(data.agents || {});
+      setProviderReady(Object.values(data.agents || {}).length > 0 && Object.values(data.agents || {}).every(agent => Boolean((agent as { configured?: boolean }).configured)));
+      setNotice(`${role} provider assignment saved on this worker.`);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Could not update provider assignment");
+    } finally { setProfileSaving(null); }
+  }
 
   async function controlJob(job: Job, action: "pause" | "resume" | "cancel" | "retry") {
     try {
@@ -298,7 +319,7 @@ function App() {
             <div className="agent-grid">{["planner", "implementer", "reviewer", "repair"].map(role => {
               const agent = agentHealth[role];
               const metric = providerMetrics.agents.find(item => item.role.toLowerCase() === role);
-              return <article className="agent-card" key={role}><div className="agent-card-top"><b>{role}</b><span className={agent?.configured ? "job-state running" : "job-state"}>{agent?.configured ? "READY" : "NOT CONFIGURED"}</span></div><strong>{agent?.model || "No model configured"}</strong><small>{agent?.configurationSource === "profile" ? `Using provider profile: ${agent.profile || "unnamed"}` : agent?.configurationSource === "role-specific" ? "Using role-specific provider credentials/settings" : agent?.configurationSource === "shared" ? "Using shared provider credentials/settings" : "Provider credentials or model are missing"}</small><small>{metric ? `${metric.calls} calls · ${metric.successes} succeeded · ${metric.errors} errors` : "No measured calls yet"}</small><small>{metric ? `Average response: ${(metric.averageDurationMs / 1000).toFixed(1)}s` : "Performance data will appear after real requests."}</small></article>;
+              return <article className="agent-card" key={role}><div className="agent-card-top"><b>{role}</b><span className={agent?.configured ? "job-state running" : "job-state"}>{agent?.configured ? "READY" : "NOT CONFIGURED"}</span></div><strong>{agent?.model || "No model configured"}</strong><small>{agent?.configurationSource === "profile" ? `Using provider profile: ${agent.profile || "unnamed"}` : agent?.configurationSource === "role-specific" ? "Using role-specific provider credentials/settings" : agent?.configurationSource === "shared" ? "Using shared provider credentials/settings" : "Provider credentials or model are missing"}</small><label className="profile-assignment">ROUTE THIS AGENT<select aria-label={`Provider profile for ${role}`} value={agent?.profile || ""} disabled={profileSaving === role} onChange={event => void assignProviderProfile(role, event.target.value)}><option value="">Environment default</option>{providerProfiles.filter(profile => profile.configured).map(profile => <option key={profile.name} value={profile.name}>{profile.name} · {profile.model}</option>)}</select>{profileSaving === role && <small>Saving assignment…</small>}</label><small>{metric ? `${metric.calls} calls · ${metric.successes} succeeded · ${metric.errors} errors` : "No measured calls yet"}</small><small>{metric ? `Average response: ${(metric.averageDurationMs / 1000).toFixed(1)}s` : "Performance data will appear after real requests."}</small></article>;
             })}</div>
             <div className="provider-metrics-head"><div><span className="eyebrow">OBSERVED PERFORMANCE</span><h3>Provider activity</h3></div><span className="job-state">{providerMetrics.sampleSize} recorded calls</span></div>
             {providerMetrics.agents.length ? <div className="provider-table-wrap"><table className="provider-table"><thead><tr><th>Agent</th><th>Model</th><th>Calls</th><th>Success</th><th>Errors</th><th>Avg. time</th></tr></thead><tbody>{providerMetrics.agents.map(item => <tr key={item.role + item.model}><td>{item.role}</td><td>{item.model}</td><td>{item.calls}</td><td>{item.successes}</td><td>{item.errors}</td><td>{(item.averageDurationMs / 1000).toFixed(1)}s</td></tr>)}</tbody></table></div> : <div className="empty-state"><Activity size={22}/><b>No provider measurements yet</b><span>Metrics are collected automatically when Planner, Implementer, Reviewer or Repair makes real requests.</span></div>}
