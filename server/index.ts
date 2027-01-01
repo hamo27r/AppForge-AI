@@ -79,7 +79,7 @@ async function createCheckpoint(projectId: string, jobId: string, root: string, 
   await mkdir(checkpointRoot, { recursive: true });
   const entries: Array<{ path: string; existed: boolean }> = [];
   for (const file of files) {
-    const normalized = file.path.replace(/\\\\/g, "/");
+    const normalized = file.path.replace(/\\/g, "/");
     const segments = normalized.split("/");
     if (!normalized || normalized.startsWith("/") || segments.some(part => !part || part === "." || part === ".." || part.startsWith("."))) {
       throw new Error(`Unsafe generated file path rejected before checkpoint: ${file.path}`);
@@ -237,7 +237,7 @@ const server = createServer(async (req, res) => {
     if (job.status === "queued") void runWorker();
     return send(res, 200, { job });
   }
-  const rollbackMatch = url.pathname.match(/^\\/api\\/jobs\\/([a-f0-9-]+)\\/rollback$/i);
+  const rollbackMatch = url.pathname.match(/^\/api\/jobs\/([a-f0-9-]+)\/rollback$/i);
   if (rollbackMatch && req.method === "POST") {
     const job = jobs.find(item => item.id === rollbackMatch[1]);
     if (!job) return send(res, 404, { error: "Job not found." });
@@ -257,7 +257,7 @@ const server = createServer(async (req, res) => {
       const projectRoot = safeProjectPath(job.projectId, "");
       for (const entry of manifest.entries) {
         if (!entry || typeof entry.path !== "string" || typeof entry.existed !== "boolean") throw new Error("Invalid checkpoint entry.");
-        const normalized = entry.path.replace(/\\\\/g, "/");
+        const normalized = entry.path.replace(/\\/g, "/");
         const segments = normalized.split("/");
         if (!normalized || normalized.startsWith("/") || segments.some(part => !part || part === "." || part === ".." || part.startsWith("."))) {
           throw new Error("Unsafe path in checkpoint manifest.");
