@@ -32,6 +32,7 @@ function App() {
   const [selectedFile, setSelectedFile] = useState("README.md");
   const [fileContent, setFileContent] = useState("");
   const [saving, setSaving] = useState(false);
+  const [providerReady, setProviderReady] = useState(false);
   const [showJobs, setShowJobs] = useState(true);
   const [mode, setMode] = useState("Auto");
   const [notice, setNotice] = useState("The workspace shell is ready. Connect a model provider to generate and edit real project code.");
@@ -44,11 +45,15 @@ function App() {
       if (active) setNotice("Background worker is offline. Start it with npm run dev:server.");
     });
     void refresh();
+    const refreshHealth = () => fetch(API + "/api/health").then(response => response.json()).then(data => {
+      if (active) setProviderReady(Boolean(data.aiProviderConfigured));
+    }).catch(() => { if (active) setProviderReady(false); });
+    void refreshHealth();
     const refreshProjects = () => fetch(`${API}/api/projects`).then(response => response.json()).then(data => {
       if (active && Array.isArray(data.projects)) setProjects(data.projects);
     }).catch(() => undefined);
     void refreshProjects();
-    const timer = window.setInterval(() => { void refresh(); void refreshProjects(); }, 2500);
+    const timer = window.setInterval(() => { void refresh(); void refreshProjects(); void refreshHealth(); }, 5000);
     return () => { active = false; window.clearInterval(timer); };
   }, []);
 
@@ -136,7 +141,7 @@ function App() {
       setJobs(current => [toJob(data.job), ...current]);
       setPrompt("");
       setShowJobs(true);
-      setNotice("Request accepted by the background worker. Its project brief will be saved even if you close this browser tab.");
+      setNotice(providerReady ? "Request queued. The AI worker will generate source files in a project workspace." : "Request queued, but generation needs server-side AI configuration. Set APPFORGE_AI_API_KEY and APPFORGE_AI_MODEL on the worker host.");
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Background worker is unavailable.");
     }
@@ -168,7 +173,7 @@ function App() {
       <main className="main-area">
         <header className="topbar">
           <div className="breadcrumbs"><span>Workspace</span><b>/</b><strong>{active}</strong></div>
-          <div className="top-actions"><span className="system-status"><i/> SYSTEM READY</span><button className="icon-button" aria-label="Search"><Search size={17}/></button><button className="icon-button" aria-label="Settings"><Settings2 size={17}/></button><button className="new-project" onClick={createProject}><Plus size={16}/> New project</button></div>
+          <div className="top-actions"><span className={providerReady ? "system-status" : "system-status setup-needed"}><i/> {providerReady ? "AI MODEL CONNECTED" : "AI SETUP REQUIRED"}</span><button className="icon-button" aria-label="Search"><Search size={17}/></button><button className="icon-button" aria-label="Settings"><Settings2 size={17}/></button><button className="new-project" onClick={createProject}><Plus size={16}/> New project</button></div>
         </header>
 
         <div className="content">
@@ -178,7 +183,7 @@ function App() {
           </section>
 
           <section className="builder-panel">
-            <div className="panel-heading"><div className="panel-icon"><WandSparkles size={18}/></div><div><h2>Start with an idea</h2><p>Describe what you want to build. Refine the plan before code changes are applied.</p></div><span className="beta-tag">AI BUILDER</span></div>
+            <div className="panel-heading"><div className="panel-icon"><WandSparkles size={18}/></div><div><h2>Start with an idea</h2><p>Describe what you want to build. Refine the plan before code changes are applied.</p></div><span className="beta-tag">{providerReady ? "MODEL READY" : "MODEL NOT CONFIGURED"}</span></div>
             <div className="prompt-wrap"><textarea value={prompt} onChange={e => setPrompt(e.target.value)} placeholder="I want to build a cross-platform habit tracker with accounts, reminders, and a clean dashboard…" rows={3}/><div className="prompt-footer"><div className="mode-select"><span>BUILD MODE</span><select value={mode} onChange={e => setMode(e.target.value)} aria-label="Build mode"><option>Auto</option><option>Guided</option><option>Manual</option></select><ChevronDown size={13}/></div><button className="build-button" onClick={queueDraft} disabled={!prompt.trim()}><Sparkles size={16}/> Create build request <ArrowUpRight size={15}/></button></div></div>
             <div className="prompt-hints"><span>TRY:</span><button onClick={() => setPrompt("Create a responsive portfolio website with a project gallery and contact form.")}>Portfolio website</button><button onClick={() => setPrompt("Create an Android and iOS task manager with offline-first sync.")}>Mobile task manager</button><button onClick={() => setPrompt("Create an AI assistant dashboard with chat, files, and usage analytics.")}>AI dashboard</button></div>
           </section>
