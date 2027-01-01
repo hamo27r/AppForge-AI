@@ -7,7 +7,8 @@ import { runSandboxedBuild } from "./sandbox.ts";
 
 type JobStatus = "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
 type Job = { id: string; prompt: string; taskType?: "generate" | "build"; status: JobStatus; createdAt: string; updatedAt: string; resultPath?: string; projectId?: string; error?: string; attempts: number; logs: string[] };
-type ProjectMemory = { summary: string; platform: string; stack: string[]; conventions: string[]; decisions: string[]; knownIssues: string[]; updatedAt: string };\ntype Project = { id: string; name: string; platform: string; createdAt: string; updatedAt: string; memory?: ProjectMemory };
+type ProjectMemory = { summary: string; platform: string; stack: string[]; conventions: string[]; decisions: string[]; knownIssues: string[]; updatedAt: string };
+type Project = { id: string; name: string; platform: string; createdAt: string; updatedAt: string; memory?: ProjectMemory };
 const dataDir = join(process.cwd(), ".appforge");
 const jobsFile = join(dataDir, "jobs.json");
 const projectsFile = join(dataDir, "projects.json");
