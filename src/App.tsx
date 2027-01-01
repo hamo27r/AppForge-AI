@@ -170,7 +170,7 @@ function App() {
     const request = prompt.trim();
     if (!request) return;
     try {
-      const response = await fetch(`${API}/api/jobs`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt: request }) });
+      const response = await fetch(`${API}/api/jobs`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt: request, projectId: selectedProject?.id }) });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || "Could not queue request");
       setJobs(current => [toJob(data.job), ...current]);
