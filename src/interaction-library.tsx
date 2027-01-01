@@ -43,6 +43,7 @@ export default function InteractionLibrary({ onAddToPrompt }: Props) {
   function startHold() {
     if (holdTimer.current) window.clearInterval(holdTimer.current);
     holdStart.current = Date.now();
+    setConfirmed(false);
     setHold(0);
     holdTimer.current = window.setInterval(() => {
       const value = Math.min(100, ((Date.now() - (holdStart.current || Date.now())) / 1300) * 100);
