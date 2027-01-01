@@ -61,7 +61,7 @@ export async function runSandboxedBuild(projectRoot: string, signal?: AbortSigna
         throw new Error(`The bundled Android sandbox currently supports Gradle Wrapper 8.7 only; this project declares ${wrapperVersion || "an unknown version"}. Use a matching build image before building this project.`);
       }
     }
-    command = 'if [ ! -f /gradle-cache/.appforge-seed-ready ]; then cp -a /opt/appforge-gradle-seed/. /gradle-cache/; fi; export GRADLE_USER_HOME=/gradle-cache; test -n "$ANDROID_HOME$ANDROID_SDK_ROOT" || { echo "Android SDK is missing from the configured build image."; exit 20; }; if [ -f gradle/wrapper/gradle-wrapper.jar ] && [ -f gradlew ]; then sh ./gradlew --offline --no-daemon --stacktrace assembleDebug; else gradle --offline --no-daemon --stacktrace assembleDebug; fi';
+    command = 'if [ ! -f /gradle-cache/.appforge-seed-ready ]; then cp -a /opt/appforge-gradle-seed/. /gradle-cache/; fi; export GRADLE_USER_HOME=/gradle-cache; export ANDROID_USER_HOME=/tmp/.android; mkdir -p "$ANDROID_USER_HOME"; test -n "$ANDROID_HOME$ANDROID_SDK_ROOT" || { echo "Android SDK is missing from the configured build image."; exit 20; }; if [ -f gradle/wrapper/gradle-wrapper.jar ] && [ -f gradlew ]; then sh ./gradlew --offline --no-daemon --stacktrace assembleDebug; else gradle --offline --no-daemon --stacktrace assembleDebug; fi';
     resources = ["--cpus", "2", "--memory", "4096m", "--memory-swap", "4096m", "--pids-limit", "256", "--tmpfs", "/tmp:rw,nosuid,nodev,size=512m"];
   } else if (target === "gradle-jvm") {
     image = process.env.APPFORGE_GRADLE_SANDBOX_IMAGE || "";
