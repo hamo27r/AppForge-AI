@@ -132,9 +132,15 @@ export function getAiProviderStatus() {
   const roles: AgentRole[] = ["Planner", "Implementer", "Reviewer", "Repair"];
   const agents = Object.fromEntries(roles.map(role => {
     const prefix = `APPFORGE_AI_${role.toUpperCase()}`;
-    const model = process.env[`${prefix}_MODEL`] || process.env.APPFORGE_AI_MODEL || null;
-    const configured = Boolean((process.env[`${prefix}_API_KEY`] || process.env.APPFORGE_AI_API_KEY) && model);
-    return [role.toLowerCase(), { configured, model }];
+    const roleKey = process.env[`${prefix}_API_KEY`];
+    const sharedKey = process.env.APPFORGE_AI_API_KEY;
+    const roleModel = process.env[`${prefix}_MODEL`];
+    const model = roleModel || process.env.APPFORGE_AI_MODEL || null;
+    const configured = Boolean((roleKey || sharedKey) && model);
+    const configurationSource = roleKey || roleModel
+      ? "role-specific"
+      : sharedKey || process.env.APPFORGE_AI_MODEL ? "shared" : "missing";
+    return [role.toLowerCase(), { configured, model, configurationSource }];
   }));
   return {
     configured: roles.every(role => agents[role.toLowerCase() as keyof typeof agents].configured),
