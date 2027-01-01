@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createProjectPlan, generateProjectFiles, type ImplementationPlan } from "./ai-provider.ts";
+import { createProjectPlan, generateProjectFiles, getAiProviderMetrics, type ImplementationPlan } from "./ai-provider.ts";
 
 function withProvider(run: () => Promise<void>) {
   return async () => {
@@ -85,4 +85,15 @@ test("generateProjectFiles uses the exact approved plan and skips a second plann
   const files = await generateProjectFiles("Create a simple project", undefined, undefined, approvedPlan);
   assert.deepEqual(files, [{ path: "README.md", content: "# AppForge test project" }]);
   assert.deepEqual(roles, ["Implementer", "Reviewer"]);
+}));
+
+test("provider metrics record real role, model, duration and outcome without request content", withProvider(async () => {
+  globalThis.fetch = (async () => new Response(JSON.stringify({
+    choices: [{ message: { content: JSON.stringify({ steps: ["Measure the request"], risks: [] }) } }]
+  }), { status: 200 })) as typeof fetch;
+  await createProjectPlan("Create a metrics test project");
+  const metrics = await getAiProviderMetrics();
+  assert.ok(metrics.sampleSize > 0);
+  assert.ok(metrics.recent.some(item => item.role === "Planner" && item.model === "test-model" && item.outcome === "success"));
+  assert.ok(metrics.recent.every(item => !("prompt" in item) && !("input" in item)));
 }));
