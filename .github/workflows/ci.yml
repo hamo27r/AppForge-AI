@@ -33,3 +33,15 @@ jobs:
         run: npm test
       - name: Typecheck and build
         run: npm run build
+
+  android-toolchain-smoke:
+    name: Build and verify Android sandbox image
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Build pinned Android toolchain and smoke APK
+        run: docker build --pull -f docker/android/Dockerfile -t appforge-android:ci docker/android
+      - name: Verify SDK and APK inside network-disabled container
+        run: docker run --rm --network none appforge-android:ci sh -lc 'test -d "$ANDROID_HOME/platforms/android-35" && test -s /opt/appforge-android-smoke/app/build/outputs/apk/debug/app-debug.apk && gradle --version'
