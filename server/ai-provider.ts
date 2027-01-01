@@ -155,7 +155,10 @@ export function getAiProviderStatus() {
   const agents = Object.fromEntries(roles.map(role => {
     const prefix = `APPFORGE_AI_${role.toUpperCase()}`;
     const profile = process.env[`${prefix}_PROFILE`]?.trim() || null;
-    if (profile && /^[a-zA-Z0-9_]{1,40}$/.test(profile)) {
+    if (profile) {
+      if (!/^[a-zA-Z0-9_]{1,40}$/.test(profile)) {
+        return [role.toLowerCase(), { configured: false, model: null, configurationSource: "profile", profile }];
+      }
       const profilePrefix = `APPFORGE_PROVIDER_${profile.toUpperCase()}`;
       const model = process.env[`${profilePrefix}_MODEL`] || null;
       const configured = Boolean(process.env[`${profilePrefix}_API_KEY`] && model);
