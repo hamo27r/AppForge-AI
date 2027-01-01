@@ -91,14 +91,24 @@ export async function generateProjectFiles(prompt: string, projectContext?: Proj
     );
   }
 
+  const wantsAndroid = /\\bandroid\\b|\\bapk\\b/i.test(prompt) || /android/i.test(projectContext?.platform || "");
+  const androidBuildContract = wantsAndroid ? [
+    "AppForge Android build contract: JDK 17, Android SDK 35, Android Gradle Plugin 8.6.1 and system Gradle 8.7 are available in the build image.",
+    "For new Android projects, generate settings.gradle.kts, root build.gradle.kts, app/build.gradle.kts, app/src/main/AndroidManifest.xml, Java source files and XML resources as needed.",
+    "Use com.android.application plugin version 8.6.1 and compileSdk 35. Prefer Java and built-in Android framework APIs with XML layouts.",
+    "Do not generate Gradle wrapper scripts or wrapper JARs. The isolated worker uses its pinned system Gradle 8.7 when no wrapper JAR is present.",
+    "Avoid Kotlin plugins, Compose, KSP, Firebase and third-party Maven dependencies unless the user explicitly requests them; project-specific dependencies must be pre-cached for offline builds.",
+    "Never claim an APK was built or tests ran unless a real build job confirms it."
+  ] : [];
   const context = projectContext
     ? [
         "Existing project context follows. Preserve its identity and architecture.",
         "Keep changes compatible with its stack and conventions. Avoid unrelated rewrites.",
         "The files array contains the current project source. Use it to make precise edits and preserve existing behavior.",
+        ...androidBuildContract,
         JSON.stringify(projectContext)
       ].join("\n")
-    : "New project: choose a suitable, simple stack based on the request.";
+    : ["New project: choose a suitable, simple stack based on the request.", ...androidBuildContract].join("\n");
 
   // Planner: break the request into a small implementation plan before any code is produced.
   const plan = await askAgent<Plan>(
