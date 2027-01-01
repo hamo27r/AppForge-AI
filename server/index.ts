@@ -146,7 +146,7 @@ if (jobs.some(job => job.status === "queued")) void runWorker();
 const server = createServer(async (req, res) => {
   if (req.method === "OPTIONS") return send(res, 204, {});
   const url = new URL(req.url || "/", "http://127.0.0.1:4174");
-  if (url.pathname === "/api/health" && req.method === "GET") return send(res, 200, { ok: true, worker: "online" });
+  if (url.pathname === "/api/health" && req.method === "GET") return send(res, 200, { ok: true, worker: "online", aiProviderConfigured: Boolean(process.env.APPFORGE_AI_API_KEY && process.env.APPFORGE_AI_MODEL), model: process.env.APPFORGE_AI_MODEL || null });
   if (url.pathname === "/api/jobs" && req.method === "GET") return send(res, 200, { jobs });
   if (url.pathname === "/api/jobs" && req.method === "POST") {
     try {
