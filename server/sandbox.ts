@@ -23,7 +23,7 @@ export async function detectBuildTarget(projectRoot: string): Promise<BuildTarge
   const hasWrapper = await isRegularFile(resolve(root, "gradlew"));
   const hasSettings = await isRegularFile(resolve(root, "settings.gradle")) ||
     await isRegularFile(resolve(root, "settings.gradle.kts"));
-  if (hasWrapper && hasSettings) {
+  if (hasSettings) {
     const gradleFiles = [
       "build.gradle", "build.gradle.kts",
       "app/build.gradle", "app/build.gradle.kts"
@@ -36,7 +36,7 @@ export async function detectBuildTarget(projectRoot: string): Promise<BuildTarge
         return "android-gradle";
       }
     }
-    return "gradle-jvm";
+    if (hasWrapper) return "gradle-jvm";
   }
   if (await isRegularFile(resolve(root, "package.json"))) return "node";
   throw new Error("Unsupported project: provide package.json for Node.js or gradlew plus settings.gradle for Gradle/Android.");
@@ -53,12 +53,15 @@ export async function runSandboxedBuild(projectRoot: string, signal?: AbortSigna
     if (!image) {
       throw new Error("Android build detected, but APPFORGE_ANDROID_SANDBOX_IMAGE is not configured. Set it to a trusted image containing Android SDK, Java, Gradle wrapper support, and the project's offline dependency cache.");
     }
-    const wrapperProperties = await readFile(resolve(root, "gradle/wrapper/gradle-wrapper.properties"), "utf8").catch(() => "");
-    const wrapperVersion = wrapperProperties.match(/gradle-([0-9]+\.[0-9]+(?:\.[0-9]+)?)-(?:bin|all)\.zip/)?.[1];
-    if (wrapperVersion !== "8.7") {
-      throw new Error(`The bundled Android sandbox currently supports Gradle Wrapper 8.7 only; this project declares ${wrapperVersion || "an unknown version"}. Use a matching build image before building this project.`);
+    const wrapperJar = await isRegularFile(resolve(root, "gradle/wrapper/gradle-wrapper.jar"));
+    if (wrapperJar) {
+      const wrapperProperties = await readFile(resolve(root, "gradle/wrapper/gradle-wrapper.properties"), "utf8").catch(() => "");
+      const wrapperVersion = wrapperProperties.match(/gradle-([0-9]+\.[0-9]+(?:\.[0-9]+)?)-(?:bin|all)\.zip/)?.[1];
+      if (wrapperVersion !== "8.7") {
+        throw new Error(`The bundled Android sandbox currently supports Gradle Wrapper 8.7 only; this project declares ${wrapperVersion || "an unknown version"}. Use a matching build image before building this project.`);
+      }
     }
-    command = 'if [ ! -f /gradle-cache/.appforge-seed-ready ]; then cp -a /opt/appforge-gradle-seed/. /gradle-cache/; fi; export GRADLE_USER_HOME=/gradle-cache; test -n "$ANDROID_HOME$ANDROID_SDK_ROOT" || { echo "Android SDK is missing from the configured build image."; exit 20; }; sh ./gradlew --offline --no-daemon --stacktrace assembleDebug';
+    command = 'if [ ! -f /gradle-cache/.appforge-seed-ready ]; then cp -a /opt/appforge-gradle-seed/. /gradle-cache/; fi; export GRADLE_USER_HOME=/gradle-cache; test -n "$ANDROID_HOME$ANDROID_SDK_ROOT" || { echo "Android SDK is missing from the configured build image."; exit 20; }; if [ -f gradle/wrapper/gradle-wrapper.jar ] && [ -f gradlew ]; then sh ./gradlew --offline --no-daemon --stacktrace assembleDebug; else gradle --offline --no-daemon --stacktrace assembleDebug; fi';
     resources = ["--cpus", "2", "--memory", "4096m", "--memory-swap", "4096m", "--pids-limit", "256", "--tmpfs", "/tmp:rw,nosuid,nodev,size=512m"];
   } else if (target === "gradle-jvm") {
     image = process.env.APPFORGE_GRADLE_SANDBOX_IMAGE || "";
