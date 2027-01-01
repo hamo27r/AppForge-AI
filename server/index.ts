@@ -2,9 +2,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
+import { generateProjectFiles } from "./ai-provider.ts";
 
 type JobStatus = "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
-type Job = { id: string; prompt: string; status: JobStatus; createdAt: string; updatedAt: string; resultPath?: string; error?: string; attempts: number; logs: string[] };
+type Job = { id: string; prompt: string; status: JobStatus; createdAt: string; updatedAt: string; resultPath?: string; projectId?: string; error?: string; attempts: number; logs: string[] };
 type Project = { id: string; name: string; platform: string; createdAt: string; updatedAt: string };
 const dataDir = join(process.cwd(), ".appforge");
 const jobsFile = join(dataDir, "jobs.json");
@@ -84,33 +85,42 @@ async function runWorker() {
       log(job, `Worker started (attempt ${job.attempts}).`);
       await persistJobs();
       try {
-        log(job, "Preparing a project brief from the submitted request.");
+        log(job, "Requesting project source files from the configured AI provider.");
         await persistJobs();
-        await wait(250);
-        if (job.status !== "running") { log(job, `Execution stopped because the job is now ${job.status}.`); await persistJobs(); continue; }
-
-        const safeId = job.id.replace(/[^a-zA-Z0-9-]/g, "");
-        const path = join(process.cwd(), "generated", `${safeId}-project-brief.md`);
-        const content = [
-          "# AppForge AI — Project brief", "", `Request ID: ${job.id}`,
-          `Created: ${job.createdAt}`, "", "## User request", job.prompt, "",
-          "## Build workflow",
-          "- Confirm the target platforms and core user journeys.",
-          "- Generate a reviewable implementation plan.",
-          "- Create project files in an isolated workspace.",
-          "- Run checks and builds in a sandboxed executor.",
-          "- Present diffs and build logs before export.", "",
-          "> This artifact records the request. It is not an application build."
-        ].join("\\n");
-        await mkdir(dirname(path), { recursive: true });
-        await writeFile(path, content, "utf8");
+        const files = await generateProjectFiles(job.prompt);
         if (job.status !== "running") {
-          log(job, `Generated brief was saved, but job state changed to ${job.status} before completion.`);
-        } else {
-          job.resultPath = path;
-          job.status = "completed";
-          log(job, "Project brief saved. No application source code was generated.");
+          log(job, `Generation finished after job state changed to ${job.status}; output was not applied.`);
+          await persistJobs();
+          continue;
         }
+        const project: Project = {
+          id: randomUUID(),
+          name: job.prompt.slice(0, 64).replace(/\\s+/g, " ").trim() || "AI generated project",
+          platform: "AI generated",
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString()
+        };
+        const root = join(workspaceDir, project.id);
+        await mkdir(root, { recursive: true });
+        for (const file of files) {
+          const normalized = file.path.replace(/\\\\/g, "/");
+          const segments = normalized.split("/");
+          if (!normalized || normalized.startsWith("/") || segments.some(part => !part || part === "." || part === ".." || part.startsWith("."))) {
+            throw new Error(`Unsafe generated file path rejected: ${file.path}`);
+          }
+          const target = resolve(root, normalized);
+          if (!target.startsWith(root + sep)) throw new Error(`Generated file escaped the project workspace: ${file.path}`);
+          await mkdir(dirname(target), { recursive: true });
+          await writeFile(target, file.content, "utf8");
+          log(job, `Created ${normalized}`);
+          await persistJobs();
+        }
+        projects.unshift(project);
+        await persistProjects();
+        job.projectId = project.id;
+        job.resultPath = `workspace/${project.id}/`;
+        job.status = "completed";
+        log(job, `AI generated ${files.length} project files. No generated code was executed.`);
       } catch (error) {
         if (job.status === "running") {
           job.status = "failed";
