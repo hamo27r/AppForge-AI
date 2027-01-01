@@ -328,7 +328,7 @@ const server = createServer(async (req, res) => {
       res.writeHead(200, {
         "content-type": "application/vnd.android.package-archive",
         "content-length": info.size,
-        "content-disposition": `attachment; filename="${artifact.name.replace(/["\\\\r\\n]/g, "_")}"`,
+        "content-disposition": `attachment; filename="${artifact.name}"`,
         "x-content-type-options": "nosniff"
       });
       const stream = createReadStream(target);
