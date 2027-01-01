@@ -119,6 +119,18 @@ function App() {
     } catch (error) { setNotice(error instanceof Error ? error.message : "Could not create file"); }
   }
 
+  async function queueProjectBuild() {
+    if (!selectedProject) return;
+    try {
+      const response = await fetch(`${API}/api/projects/${selectedProject.id}/build`, { method: "POST" });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not queue project build");
+      setJobs(current => [toJob(data.job), ...current]);
+      setShowJobs(true);
+      setNotice("Build queued. The isolated worker will run it in the background and record its logs.");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not queue build"); }
+  }
+
   async function saveProjectFile() {
     if (!selectedProject) return;
     setSaving(true);
@@ -190,7 +202,7 @@ function App() {
 
           {active === "My projects" && <section className="workspace-panel"><div className="workspace-panel-head"><div><span className="eyebrow">YOUR WORKSPACE</span><h2>My projects</h2><p>Each project gets its own persistent file workspace.</p></div><button className="build-button" onClick={createProject}><Plus size={15}/> Create project</button></div>{projects.length ? <div className="project-grid">{projects.map(project => <button className="project-tile" key={project.id} onClick={() => void openProject(project)}><span className="project-tile-icon"><Folder size={19}/></span><b>{project.name}</b><small>{project.platform}</small><span className="project-open">Open workspace <ArrowUpRight size={13}/></span></button>)}</div> : <div className="empty-state"><Folder size={24}/><b>No projects yet</b><span>Create a project to get a file workspace and start editing.</span></div>}</section>}
 
-          {active === "Code studio" && <section className="workspace-panel"><div className="workspace-panel-head"><div><span className="eyebrow">SOURCE CONTROL</span><h2>Code studio</h2><p>{selectedProject ? selectedProject.name : "Choose a project to browse and edit its files."}</p></div>{selectedProject && <button className="build-button" onClick={saveProjectFile} disabled={saving}><Save size={15}/>{saving ? "Saving…" : "Save file"}</button>}</div>{selectedProject ? <div className="editor-layout"><aside className="file-list"><div className="file-list-head"><b>FILES</b><button onClick={createProjectFile} aria-label="Create file"><Plus size={14}/></button></div>{files.map(file => <button key={file} className={file === selectedFile ? "file-item selected" : "file-item"} onClick={() => void loadProjectFile(selectedProject,file)}><FileCode2 size={14}/>{file}</button>)}</aside><div className="editor-main"><div className="editor-toolbar"><span><span className="editor-live-dot"/> {selectedFile}</span><span>TEXT EDITOR</span></div><textarea className="code-editor" aria-label={`Contents of ${selectedFile}`} spellCheck={false} value={fileContent} onChange={event => setFileContent(event.target.value)}/></div></div> : <div className="empty-state"><Code2 size={24}/><b>No project selected</b><span>Open a project from My projects to edit its files.</span><button className="text-action" onClick={() => setActive("My projects")}>Browse projects <ArrowUpRight size={14}/></button></div>}</section>}
+          {active === "Code studio" && <section className="workspace-panel"><div className="workspace-panel-head"><div><span className="eyebrow">SOURCE CONTROL</span><h2>Code studio</h2><p>{selectedProject ? selectedProject.name : "Choose a project to browse and edit its files."}</p></div>{selectedProject && <button className="build-button" onClick={queueProjectBuild}><Play size={15}/> Build project</button><button className="build-button" onClick={saveProjectFile} disabled={saving}><Save size={15}/>{saving ? "Saving…" : "Save file"}</button>}</div>{selectedProject ? <div className="editor-layout"><aside className="file-list"><div className="file-list-head"><b>FILES</b><button onClick={createProjectFile} aria-label="Create file"><Plus size={14}/></button></div>{files.map(file => <button key={file} className={file === selectedFile ? "file-item selected" : "file-item"} onClick={() => void loadProjectFile(selectedProject,file)}><FileCode2 size={14}/>{file}</button>)}</aside><div className="editor-main"><div className="editor-toolbar"><span><span className="editor-live-dot"/> {selectedFile}</span><span>TEXT EDITOR</span></div><textarea className="code-editor" aria-label={`Contents of ${selectedFile}`} spellCheck={false} value={fileContent} onChange={event => setFileContent(event.target.value)}/></div></div> : <div className="empty-state"><Code2 size={24}/><b>No project selected</b><span>Open a project from My projects to edit its files.</span><button className="text-action" onClick={() => setActive("My projects")}>Browse projects <ArrowUpRight size={14}/></button></div>}</section>}
 
                     <div className="section-title"><div><span className="eyebrow">CONTROL CENTER</span><h2>Your build environment</h2></div><button className="text-action" onClick={() => setShowJobs(v => !v)}>{showJobs ? "Hide activity" : "Show activity"} <ArrowUpRight size={14}/></button></div>
           <section className="feature-grid">
