@@ -23,6 +23,7 @@ COPY smoke /opt/appforge-android-smoke
 RUN cd /opt/appforge-android-smoke \
     && gradle wrapper --gradle-version 8.7 \
     && ./gradlew --no-daemon --stacktrace assembleDebug \
+    && gradle --offline --no-daemon --stacktrace assembleDebug \
     && test -s app/build/outputs/apk/debug/app-debug.apk \
     && printf "seed-ready\n" > "${GRADLE_USER_HOME}/.appforge-seed-ready"
 
