@@ -71,6 +71,28 @@ APPFORGE_AI_MODEL=your-model-name
 
 Never commit a real `.env` file or put provider credentials in frontend code or GitHub source.
 
+Each agent can use a different OpenAI-compatible provider/model. Role-specific settings override the shared defaults above:
+
+```bash
+APPFORGE_AI_PLANNER_BASE_URL=https://api.openai.com/v1
+APPFORGE_AI_PLANNER_API_KEY=planner-secret
+APPFORGE_AI_PLANNER_MODEL=planner-model
+
+APPFORGE_AI_IMPLEMENTER_BASE_URL=https://api.openai.com/v1
+APPFORGE_AI_IMPLEMENTER_API_KEY=builder-secret
+APPFORGE_AI_IMPLEMENTER_MODEL=builder-model
+
+APPFORGE_AI_REVIEWER_BASE_URL=https://api.openai.com/v1
+APPFORGE_AI_REVIEWER_API_KEY=reviewer-secret
+APPFORGE_AI_REVIEWER_MODEL=reviewer-model
+
+APPFORGE_AI_REPAIR_BASE_URL=https://api.openai.com/v1
+APPFORGE_AI_REPAIR_API_KEY=repair-secret
+APPFORGE_AI_REPAIR_MODEL=repair-model
+```
+
+For any role, an omitted role-specific value falls back to the shared `APPFORGE_AI_BASE_URL`, `APPFORGE_AI_API_KEY` and `APPFORGE_AI_MODEL`. The health endpoint reports each role's configured model name and readiness, but never returns API keys.
+
 ## Background execution and recovery
 
 The worker is a separate server process. Queued tasks continue after the browser tab is closed as long as the host machine and worker process remain online. Jobs are persisted, and interrupted running jobs are returned to the queue after a worker restart.
@@ -82,7 +104,7 @@ Generated code is stored as text and is never executed by the API process. Andro
 ## Important limitations
 
 - Static checks and AI review are not substitutes for real project tests.
-- The AI workflow currently uses the configured model for each agent role; independent model routing and provider comparison are not yet implemented.
+- Agent roles can now be routed to separate OpenAI-compatible providers/models through server-only environment variables. Automatic live benchmarking and cost/quality comparison are not implemented yet.
 - This is a locally hosted foundation, not yet a managed always-on cloud service.
 - Android support currently targets Gradle Wrapper 8.7, Android Gradle Plugin 8.6.1-compatible projects and debug APKs; project-specific dependencies must be cached in advance.
 - iOS and desktop packaging pipelines still need their platform-specific toolchains.
