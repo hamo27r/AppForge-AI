@@ -14,6 +14,30 @@ type Project = { id: string; name: string; platform: string; createdAt: string; 
 const dataDir = join(process.cwd(), ".appforge");
 const jobsFile = join(dataDir, "jobs.json");
 const projectsFile = join(dataDir, "projects.json");
+const providerRoutingFile = join(dataDir, "provider-routing.json");
+const agentRoles = ["planner", "implementer", "reviewer", "repair"] as const;
+type AgentRoleKey = typeof agentRoles[number];
+let providerRouting: Partial<Record<AgentRoleKey, string>> = {};
+function listProviderProfiles() {
+  const names = new Set<string>();
+  for (const key of Object.keys(process.env)) {
+    const match = key.match(/^APPFORGE_PROVIDER_([A-Z0-9_]+)_(?:API_KEY|MODEL|BASE_URL)$/);
+    if (match) names.add(match[1]);
+  }
+  return [...names].sort().map(name => ({
+    name,
+    model: process.env[`APPFORGE_PROVIDER_${name}_MODEL`] || null,
+    configured: Boolean(process.env[`APPFORGE_PROVIDER_${name}_API_KEY`] && process.env[`APPFORGE_PROVIDER_${name}_MODEL`])
+  }));
+}
+function applyProviderRouting() {
+  for (const role of agentRoles) {
+    const key = `APPFORGE_AI_${role.toUpperCase()}_PROFILE`;
+    const profile = providerRouting[role];
+    if (profile) process.env[key] = profile;
+    else delete process.env[key];
+  }
+}
 const workspaceDir = join(process.cwd(), "workspace");
 let jobs: Job[] = [];
 let projects: Project[] = [];
@@ -46,6 +70,15 @@ async function load() {
   } catch { jobs = []; }
   try { projects = JSON.parse(await readFile(projectsFile, "utf8")) as Project[]; }
   catch { projects = []; }
+  try {
+    const saved = JSON.parse(await readFile(providerRoutingFile, "utf8")) as Record<string, unknown>;
+    providerRouting = {};
+    for (const role of agentRoles) {
+      const profile = saved[role];
+      if (typeof profile === "string" && /^[A-Z0-9_]{1,40}$/.test(profile)) providerRouting[role] = profile;
+    }
+    applyProviderRouting();
+  } catch { providerRouting = {}; }
   await persistJobs();
   await persistProjects();
 }
@@ -328,6 +361,29 @@ const server = createServer(async (req, res) => {
   if (req.method === "OPTIONS") return send(res, 204, {});
   const url = new URL(req.url || "/", "http://127.0.0.1:4174");
   if (url.pathname === "/api/health" && req.method === "GET") { const ai = getAiProviderStatus(); const metrics = await getAiProviderMetrics(); return send(res, 200, { ok: true, worker: "online", aiProviderConfigured: ai.configured, agents: ai.agents, providerMetrics: metrics }); }
+  if (url.pathname === "/api/provider-profiles" && req.method === "GET") {
+    const ai = getAiProviderStatus();
+    return send(res, 200, { profiles: listProviderProfiles(), agents: ai.agents });
+  }
+  if (url.pathname === "/api/provider-profiles/assignment" && req.method === "PUT") {
+    const body = await readBody(req);
+    const role = typeof body.role === "string" ? body.role.toLowerCase() : "";
+    const profile = body.profile;
+    if (!agentRoles.includes(role as AgentRoleKey)) return send(res, 400, { error: "Choose a valid agent role." });
+    if (profile !== null && (typeof profile !== "string" || !/^[A-Za-z0-9_]{1,40}$/.test(profile))) return send(res, 400, { error: "Choose a valid provider profile or environment default." });
+    const normalized = typeof profile === "string" ? profile.toUpperCase() : null;
+    if (normalized && !listProviderProfiles().some(item => item.name === normalized && item.configured)) return send(res, 400, { error: "That profile is not fully configured on the worker host." });
+    const next = { ...providerRouting };
+    if (normalized) next[role as AgentRoleKey] = normalized;
+    else delete next[role as AgentRoleKey];
+    await mkdir(dataDir, { recursive: true });
+    await writeFile(providerRoutingFile, JSON.stringify(next, null, 2), "utf8");
+    providerRouting = next;
+    applyProviderRouting();
+    const ai = getAiProviderStatus();
+    return send(res, 200, { profiles: listProviderProfiles(), agents: ai.agents });
+  }
+
 
   const artifactListMatch = url.pathname.match(/^\/api\/jobs\/([a-f0-9-]+)\/artifacts$/i);
   if (artifactListMatch && req.method === "GET") {
