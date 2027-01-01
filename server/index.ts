@@ -57,6 +57,36 @@ function send(res: ServerResponse, status: number, body: unknown) {
   });
   res.end(JSON.stringify(body));
 }
+async function safeWorkspaceFilePath(root: string, filePath: string) {
+  const normalized = filePath.replace(/\\/g, "/");
+  const segments = normalized.split("/");
+  if (!normalized || normalized.startsWith("/") || segments.some(part => !part || part === "." || part === ".." || part.startsWith("."))) {
+    throw new Error("Invalid project file path.");
+  }
+  const absoluteRoot = resolve(root);
+  const rootInfo = await lstat(absoluteRoot);
+  if (rootInfo.isSymbolicLink() || !rootInfo.isDirectory()) throw new Error("Project workspace root is not a regular directory.");
+  const target = resolve(absoluteRoot, normalized);
+  if (!target.startsWith(absoluteRoot + sep)) throw new Error("Invalid project file path.");
+  let current = absoluteRoot;
+  for (const part of segments.slice(0, -1)) {
+    current = join(current, part);
+    try {
+      const info = await lstat(current);
+      if (info.isSymbolicLink() || !info.isDirectory()) throw new Error("Project path contains a non-directory or symbolic link.");
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") break;
+      throw error;
+    }
+  }
+  try {
+    const info = await lstat(target);
+    if (info.isSymbolicLink() || !info.isFile()) throw new Error("Project file is not a regular file.");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+  return target;
+}
 function safeProjectPath(projectId: string, filePath: string) {
   if (!projects.some(project => project.id === projectId)) throw new Error("Project not found");
   const root = resolve(workspaceDir, projectId);
@@ -85,8 +115,7 @@ async function createCheckpoint(projectId: string, jobId: string, root: string, 
     if (!normalized || normalized.startsWith("/") || segments.some(part => !part || part === "." || part === ".." || part.startsWith("."))) {
       throw new Error(`Unsafe generated file path rejected before checkpoint: ${file.path}`);
     }
-    const target = resolve(root, normalized);
-    if (!target.startsWith(root + sep)) throw new Error(`Generated file escaped the project workspace: ${file.path}`);
+    const target = await safeWorkspaceFilePath(root, normalized);
     let info;
     try { info = await lstat(target); }
     catch (error) {
@@ -289,8 +318,7 @@ const server = createServer(async (req, res) => {
         if (!normalized || normalized.startsWith("/") || segments.some(part => !part || part === "." || part === ".." || part.startsWith("."))) {
           throw new Error("Unsafe path in checkpoint manifest.");
         }
-        const target = resolve(projectRoot, normalized);
-        if (!target.startsWith(projectRoot + sep)) throw new Error("Checkpoint restore path escaped project workspace.");
+        const target = await safeWorkspaceFilePath(projectRoot, normalized);
         if (entry.existed) {
           const backup = resolve(checkpointRoot, normalized);
           if (!backup.startsWith(checkpointRoot + sep)) throw new Error("Checkpoint backup path escaped checkpoint workspace.");
