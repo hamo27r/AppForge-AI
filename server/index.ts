@@ -261,7 +261,7 @@ async function runWorker() {
           platform: targetProject.platform,
           memory: targetProject.memory,
           files: existingFiles
-        } : undefined, controller.signal);
+        } : undefined, controller.signal, job.plan);
         if (job.status !== "running") {
           log(job, `Generation finished after job state changed to ${job.status}; output was not applied.`);
           await persistJobs();
