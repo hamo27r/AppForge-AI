@@ -32,7 +32,7 @@ export async function detectBuildTarget(projectRoot: string): Promise<BuildTarge
       const path = resolve(root, file);
       if (!(await isRegularFile(path))) continue;
       const source = await readFile(path, "utf8");
-      if (/com\.android\.(application|library)|com\.android\.tools\.build:gradle/.test(source)) {
+      if (/com\.android\.(application|library)|com\.android\.tools\.build:gradle|libs\.plugins\.android|^\s*android\s*\{/m.test(source)) {
         return "android-gradle";
       }
     }
