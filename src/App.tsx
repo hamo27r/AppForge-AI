@@ -79,7 +79,8 @@ function App() {
       if (!response.ok) throw new Error(data.error || "Could not restore checkpoint");
       setJobs(current => current.map(item => item.rawId === job.rawId ? toJob(data.job) : item));
       setNotice("Project files restored from the saved checkpoint.");
-      if (selectedProject?.id === job.projectId) await openProject(selectedProject);
+      const projectToRefresh = selectedProject;
+      if (projectToRefresh && projectToRefresh.id === job.projectId) await openProject(projectToRefresh);
     } catch (error) { setNotice(error instanceof Error ? error.message : "Checkpoint restore failed"); }
   }
 
