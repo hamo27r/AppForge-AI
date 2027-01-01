@@ -7,7 +7,7 @@ import { runSandboxedBuild } from "./sandbox.ts";
 
 type JobStatus = "queued" | "running" | "paused" | "completed" | "failed" | "cancelled";
 type Job = { id: string; prompt: string; taskType?: "generate" | "build"; status: JobStatus; createdAt: string; updatedAt: string; resultPath?: string; projectId?: string; error?: string; attempts: number; logs: string[] };
-type Project = { id: string; name: string; platform: string; createdAt: string; updatedAt: string };
+type ProjectMemory = { summary: string; platform: string; stack: string[]; conventions: string[]; decisions: string[]; knownIssues: string[]; updatedAt: string };\ntype Project = { id: string; name: string; platform: string; createdAt: string; updatedAt: string; memory?: ProjectMemory };
 const dataDir = join(process.cwd(), ".appforge");
 const jobsFile = join(dataDir, "jobs.json");
 const projectsFile = join(dataDir, "projects.json");
@@ -223,6 +223,39 @@ const server = createServer(async (req, res) => {
       await persistProjects();
       return send(res, 201, { project });
     } catch (error) { return send(res, 400, { error: error instanceof Error ? error.message : "Could not create project" }); }
+  }
+  const memoryMatch = url.pathname.match(/^\\/api\\/projects\\/([a-f0-9-]+)\\/memory$/i);
+  if (memoryMatch && (req.method === "GET" || req.method === "PUT")) {
+    const project = projects.find(item => item.id === memoryMatch[1]);
+    if (!project) return send(res, 404, { error: "Project not found" });
+    if (req.method === "GET") return send(res, 200, { memory: project.memory ?? null });
+    try {
+      const body = await readBody(req);
+      const asTextList = (value: unknown, field: string) => {
+        if (!Array.isArray(value) || value.length > 100 || value.some(item => typeof item !== "string" || item.length > 500)) {
+          throw new Error(`Memory field ${field} must be an array of up to 100 strings (500 characters each).`);
+        }
+        return value as string[];
+      };
+      if (typeof body.summary !== "string" || body.summary.length > 10_000) {
+        return send(res, 400, { error: "Memory summary must be text up to 10,000 characters." });
+      }
+      const memory: ProjectMemory = {
+        summary: body.summary,
+        platform: typeof body.platform === "string" ? body.platform.slice(0, 80) : project.platform,
+        stack: asTextList(body.stack ?? [], "stack"),
+        conventions: asTextList(body.conventions ?? [], "conventions"),
+        decisions: asTextList(body.decisions ?? [], "decisions"),
+        knownIssues: asTextList(body.knownIssues ?? [], "knownIssues"),
+        updatedAt: new Date().toISOString()
+      };
+      project.memory = memory;
+      project.updatedAt = memory.updatedAt;
+      await persistProjects();
+      return send(res, 200, { saved: true, memory });
+    } catch (error) {
+      return send(res, 400, { error: error instanceof Error ? error.message : "Invalid project memory" });
+    }
   }
   const filesMatch = url.pathname.match(/^\/api\/projects\/([a-f0-9-]+)\/files$/i);
   if (filesMatch && req.method === "GET") {
