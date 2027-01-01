@@ -218,8 +218,7 @@ async function runWorker() {
           if (!normalized || normalized.startsWith("/") || segments.some(part => !part || part === "." || part === ".." || part.startsWith("."))) {
             throw new Error(`Unsafe generated file path rejected: ${file.path}`);
           }
-          const target = resolve(root, normalized);
-          if (!target.startsWith(root + sep)) throw new Error(`Generated file escaped the project workspace: ${file.path}`);
+          const target = await safeWorkspaceFilePath(root, normalized);
           await mkdir(dirname(target), { recursive: true });
           await writeFile(target, file.content, "utf8");
           log(job, `Created ${normalized}`);
@@ -423,7 +422,8 @@ const server = createServer(async (req, res) => {
     try {
       const projectId = fileMatch[1];
       const filePath = url.searchParams.get("path") || "README.md";
-      const target = safeProjectPath(projectId, filePath);
+      const projectRoot = safeProjectPath(projectId, "");
+      const target = await safeWorkspaceFilePath(projectRoot, filePath);
       if (req.method === "GET") {
         const content = await readFile(target, "utf8");
         return send(res, 200, { path: filePath, content });
