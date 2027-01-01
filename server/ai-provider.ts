@@ -207,8 +207,8 @@ export async function generateProjectFiles(prompt: string, projectContext?: Proj
     throw new Error("Reviewer returned an invalid review result.");
   }
   if (!review.approved) {
-    const repaired = await askAgent<unknown>(
-      baseUrl, apiKey, model, "Repair",
+    const repaired = await askRoleAgent<unknown>(
+      "Repair",
       "Resolve the review issues while preserving valid implementation work. Return {files:[{path:string,content:string}]}.",
       `${reviewInput()}\n\nREVIEW ISSUES:\n${JSON.stringify(review.issues)}`, signal
     );
