@@ -57,7 +57,7 @@ function App() {
     });
     void refresh();
     const refreshHealth = () => fetch(API + "/api/health").then(response => response.json()).then(data => {
-      if (active) { setProviderReady(Boolean(data.aiProviderConfigured)); setAgentHealth(data.agents || {}); setProviderMetrics(data.providerMetrics || { sampleSize: 0, agents: [], recent: [] }); }
+      if (active) { setProviderReady(Boolean(data.aiProviderConfigured)); setAgentHealth(data.agents || {}); setProviderMetrics(data.providerMetrics || { sampleSize: 0, agents: [], recent: [] }); setProviderProfiles(data.providerProfiles || []); }
     }).catch(() => { if (active) setProviderReady(false); });
     void refreshHealth();
     const refreshProjects = () => fetch(`${API}/api/projects`).then(response => response.json()).then(data => {
