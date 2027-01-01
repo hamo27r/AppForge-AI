@@ -93,7 +93,7 @@ test("runs Node builds in a network-disabled Docker container", async () => {
     const result = await runSandboxedBuild(project);
     const args = await readFile(argsFile, "utf8");
     assert.match(result.command, /node build/);
-    assert.match(args, /--network\nnone/);
+    assert.ok(args.includes("--network\nnone"));
     assert.match(args, /node:22-alpine/);
     assert.match(args, /npm run build/);
   });
@@ -113,10 +113,10 @@ test("runs Android builds offline with a per-project Gradle cache", async () => 
       const args = await readFile(argsFile, "utf8");
       assert.match(result.command, /android-gradle build/);
       assert.match(args, /appforge-android-test:local/);
-      assert.match(args, /--network\nnone/);
+    assert.ok(args.includes("--network\nnone"));
       assert.match(args, /--offline/);
       assert.match(args, /assembleDebug/);
-      assert.match(args, /\\/gradle-cache/);
+      assert.ok(args.includes("/gradle-cache"));
     } finally {
       if (previousImage === undefined) delete process.env.APPFORGE_ANDROID_SANDBOX_IMAGE;
       else process.env.APPFORGE_ANDROID_SANDBOX_IMAGE = previousImage;
