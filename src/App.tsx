@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Activity, ArrowUpRight, Bot, Boxes, Braces, Check, ChevronDown,
   CircleHelp, Clock3, Code2, Command, Cpu, FileCode2, Folder,
@@ -6,12 +6,12 @@ import {
   Sparkles, TerminalSquare, WandSparkles, Workflow, X
 } from "lucide-react";
 
-type Job = { id: string; name: string; detail: string; status: "Running" | "Queued" | "Completed"; progress: number };
-
-const initialJobs: Job[] = [
-  { id: "AF-001", name: "Workspace foundation", detail: "Preparing project structure", status: "Running", progress: 68 },
-  { id: "AF-002", name: "Mobile starter", detail: "Waiting for a worker", status: "Queued", progress: 0 },
-];
+type Job = { id: string; name: string; detail: string; status: "Running" | "Queued" | "Completed" | "Failed"; progress: number };
+type ApiJob = { id: string; prompt: string; status: "queued" | "running" | "completed" | "failed"; resultPath?: string; error?: string };
+const API = "http://127.0.0.1:4174";
+function toJob(job: ApiJob): Job {
+  return { id: job.id.slice(0, 8).toUpperCase(), name: "Project build request", detail: job.error || job.resultPath || job.prompt, status: job.status === "queued" ? "Queued" : job.status === "running" ? "Running" : job.status === "completed" ? "Completed" : "Failed", progress: job.status === "completed" ? 100 : job.status === "running" ? 55 : 0 };
+}
 
 const nav = [
   { label: "Overview", icon: Layers3 },
@@ -24,18 +24,37 @@ const nav = [
 function App() {
   const [active, setActive] = useState("Overview");
   const [prompt, setPrompt] = useState("");
-  const [jobs, setJobs] = useState(initialJobs);
+  const [jobs, setJobs] = useState<Job[]>([]);
   const [showJobs, setShowJobs] = useState(true);
   const [mode, setMode] = useState("Auto");
   const [notice, setNotice] = useState("The workspace shell is ready. Connect a model provider to generate and edit real project code.");
 
-  function queueDraft() {
-    if (!prompt.trim()) return;
-    const job: Job = { id: `AF-${String(jobs.length + 1).padStart(3, "0")}`, name: "New build request", detail: prompt.trim(), status: "Queued", progress: 0 };
-    setJobs(current => [job, ...current]);
-    setPrompt("");
-    setShowJobs(true);
-    setNotice("Request added to the local preview queue. Server-backed background execution is the next integration milestone.");
+  useEffect(() => {
+    let active = true;
+    const refresh = () => fetch(`${API}/api/jobs`).then(response => response.json()).then(data => {
+      if (active && Array.isArray(data.jobs)) setJobs(data.jobs.map(toJob));
+    }).catch(() => {
+      if (active) setNotice("Background worker is offline. Start it with npm run dev:server.");
+    });
+    void refresh();
+    const timer = window.setInterval(() => { void refresh(); }, 2500);
+    return () => { active = false; window.clearInterval(timer); };
+  }, []);
+
+  async function queueDraft() {
+    const request = prompt.trim();
+    if (!request) return;
+    try {
+      const response = await fetch(`${API}/api/jobs`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ prompt: request }) });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not queue request");
+      setJobs(current => [toJob(data.job), ...current]);
+      setPrompt("");
+      setShowJobs(true);
+      setNotice("Request accepted by the background worker. Its project brief will be saved even if you close this browser tab.");
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Background worker is unavailable.");
+    }
   }
 
   return (
@@ -86,7 +105,7 @@ function App() {
             <article className="feature-card"><div className="feature-top"><span className="feature-icon"><Cpu size={18}/></span><span className="card-kicker">MODEL ROUTER</span></div><h3>Choose the<br/>right intelligence.</h3><p>Bring multiple providers and route tasks by capability, speed and cost.</p><button onClick={() => setNotice("Model routing is planned. No provider is connected yet.")}>Model settings <ArrowUpRight size={14}/></button><div className="model-art"><span>AI</span><span>LLM</span><span>LOCAL</span></div></article>
           </section>
 
-          {showJobs && <section className="jobs-panel"><div className="jobs-heading"><div><span className="eyebrow">KEEP WORK MOVING</span><h2>Background activity</h2></div><span className="queue-count"><i/>{jobs.length} ITEMS IN PREVIEW</span></div><div className="job-list">{jobs.map(job => <div className="job-row" key={job.id}><div className="job-symbol">{job.status === "Completed" ? <Check size={16}/> : job.status === "Running" ? <Activity size={16}/> : <Clock3 size={16}/>}</div><div className="job-info"><b>{job.name}</b><small>{job.detail}</small></div><div className="job-progress"><div><span style={{width: `${job.progress}%`}}/></div><small>{job.status === "Running" ? `${job.progress}%` : job.status}</small></div><span className={job.status === "Running" ? "job-state running" : "job-state"}>{job.status}</span></div>)}</div><p className="jobs-note"><ShieldCheck size={14}/> This preview queue is browser-local. Persistent server workers that continue after closing the app are being built next.</p></section>}
+          {showJobs && <section className="jobs-panel"><div className="jobs-heading"><div><span className="eyebrow">KEEP WORK MOVING</span><h2>Background activity</h2></div><span className="queue-count"><i/>{jobs.length} SAVED JOBS</span></div><div className="job-list">{jobs.map(job => <div className="job-row" key={job.id}><div className="job-symbol">{job.status === "Completed" ? <Check size={16}/> : job.status === "Running" ? <Activity size={16}/> : <Clock3 size={16}/>}</div><div className="job-info"><b>{job.name}</b><small>{job.detail}</small></div><div className="job-progress"><div><span style={{width: `${job.progress}%`}}/></div><small>{job.status === "Running" ? `${job.progress}%` : job.status}</small></div><span className={job.status === "Running" ? "job-state running" : job.status === "Failed" ? "job-state failed" : "job-state"}>{job.status}</span></div>)}</div><p className="jobs-note"><ShieldCheck size={14}/> Jobs are stored on the server and continue after the browser closes while the worker host remains online. Current worker saves project briefs; AI code generation is the next integration.</p></section>}
 
           <div className="bottom-strip"><div><GitBranch size={15}/><span>main</span><b>·</b><span>AppForge-AI</span></div><div><Globe2 size={15}/> Multi-platform by design <span className="strip-dot">•</span><TerminalSquare size={15}/> Code-first control</div></div>
         </div>
