@@ -45,6 +45,34 @@ jobs:
         run: docker build --pull -f docker/android/Dockerfile -t appforge-android:ci docker/android
       - name: Verify SDK and inspect the real APK offline
         run: docker run --rm --network none appforge-android:ci sh -lc 'test -d "$ANDROID_HOME/platforms/android-35" && APK=/opt/appforge-android-smoke/app/build/outputs/apk/debug/app-debug.apk && test -s "$APK" && unzip -t "$APK" && "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "com.appforge.smoke" && gradle --version'
+      - name: Build a complete Android project with the runtime sandbox command
+        run: |
+          mkdir -p artifacts .appforge/ci-gradle-cache
+          docker run --rm --network none \
+            --cpus 2 --memory 4096m --memory-swap 4096m --pids-limit 256 \
+            --tmpfs /tmp:rw,nosuid,nodev,size=512m \
+            --security-opt no-new-privileges --cap-drop ALL --read-only \
+            -v "$PWD/fixtures/android-basic:/workspace:rw" \
+            -v "$PWD/.appforge/ci-gradle-cache:/gradle-cache:rw" \
+            -v "$PWD/artifacts:/artifacts:rw" \
+            --user "$(id -u):$(id -g)" -w /workspace appforge-android:ci sh -lc '
+              if [ ! -f /gradle-cache/.appforge-seed-ready ]; then cp -a /opt/appforge-gradle-seed/. /gradle-cache/; fi
+              export GRADLE_USER_HOME=/gradle-cache
+              gradle --offline --no-daemon --stacktrace assembleDebug
+              APK=app/build/outputs/apk/debug/app-debug.apk
+              test -s "$APK"
+              unzip -t "$APK"
+              "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | grep -F "com.appforge.fixture"
+              cp "$APK" /artifacts/appforge-android-fixture.apk
+            '
+          test -s artifacts/appforge-android-fixture.apk
+      - name: Upload runtime-built Android fixture APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: appforge-android-runtime-fixture
+          path: artifacts/appforge-android-fixture.apk
+          if-no-files-found: error
+          retention-days: 7
       - name: Export verified smoke APK
         run: |
           container_id="$(docker create appforge-android:ci)"
