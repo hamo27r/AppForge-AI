@@ -6,27 +6,82 @@ import { randomUUID } from "node:crypto";
 
 type PackageManifest = { scripts?: Record<string, string> };
 
+export type BuildTarget = "android-gradle" | "gradle-jvm" | "node";
+
+async function isRegularFile(path: string): Promise<boolean> {
+  try {
+    const info = await (await import("node:fs/promises")).lstat(path);
+    return info.isFile() && !info.isSymbolicLink();
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
+    throw error;
+  }
+}
+
+export async function detectBuildTarget(projectRoot: string): Promise<BuildTarget> {
+  const root = resolve(projectRoot);
+  const hasWrapper = await isRegularFile(resolve(root, "gradlew"));
+  const hasSettings = await isRegularFile(resolve(root, "settings.gradle")) ||
+    await isRegularFile(resolve(root, "settings.gradle.kts"));
+  if (hasWrapper && hasSettings) {
+    const gradleFiles = [
+      "build.gradle", "build.gradle.kts",
+      "app/build.gradle", "app/build.gradle.kts"
+    ];
+    for (const file of gradleFiles) {
+      const path = resolve(root, file);
+      if (!(await isRegularFile(path))) continue;
+      const source = await readFile(path, "utf8");
+      if (/com\\.android\\.(application|library)|com\\.android\\.tools\\.build:gradle/.test(source)) {
+        return "android-gradle";
+      }
+    }
+    return "gradle-jvm";
+  }
+  if (await isRegularFile(resolve(root, "package.json"))) return "node";
+  throw new Error("Unsupported project: provide package.json for Node.js or gradlew plus settings.gradle for Gradle/Android.");
+}
+
 export async function runSandboxedBuild(projectRoot: string, signal?: AbortSignal): Promise<{ command: string; output: string }> {
   const root = resolve(projectRoot);
-  let manifest: PackageManifest;
-  try {
-    manifest = JSON.parse(await readFile(resolve(root, "package.json"), "utf8")) as PackageManifest;
-  } catch {
-    throw new Error("Sandbox build currently supports Node.js projects with a valid package.json.");
+  const target = await detectBuildTarget(root);
+  let image: string;
+  let command: string;
+  let resources: string[];
+  if (target === "android-gradle") {
+    image = process.env.APPFORGE_ANDROID_SANDBOX_IMAGE || "";
+    if (!image) {
+      throw new Error("Android build detected, but APPFORGE_ANDROID_SANDBOX_IMAGE is not configured. Set it to a trusted image containing Android SDK, Java, Gradle wrapper support, and the project's offline dependency cache.");
+    }
+    command = 'test -n "$ANDROID_HOME$ANDROID_SDK_ROOT" || { echo "Android SDK is missing from the configured build image."; exit 20; }; sh ./gradlew --offline --no-daemon --stacktrace assembleDebug';
+    resources = ["--cpus", "2", "--memory", "4096m", "--memory-swap", "4096m", "--pids-limit", "256", "--tmpfs", "/tmp:rw,nosuid,nodev,size=512m"];
+  } else if (target === "gradle-jvm") {
+    image = process.env.APPFORGE_GRADLE_SANDBOX_IMAGE || "";
+    if (!image) throw new Error("Gradle project detected, but APPFORGE_GRADLE_SANDBOX_IMAGE is not configured.");
+    command = "sh ./gradlew --offline --no-daemon --stacktrace build";
+    resources = ["--cpus", "2", "--memory", "2048m", "--memory-swap", "2048m", "--pids-limit", "192", "--tmpfs", "/tmp:rw,nosuid,nodev,size=256m"];
+  } else {
+    let manifest: PackageManifest;
+    try {
+      manifest = JSON.parse(await readFile(resolve(root, "package.json"), "utf8")) as PackageManifest;
+    } catch {
+      throw new Error("Node.js project has an invalid package.json.");
+    }
+    if (!manifest.scripts?.build) {
+      throw new Error("No package.json build script was found. Source generation succeeded, but no build was run.");
+    }
+    image = process.env.APPFORGE_SANDBOX_IMAGE || "node:22-alpine";
+    command = "if [ -f package-lock.json ]; then npm ci --offline --ignore-scripts; elif [ -f pnpm-lock.yaml ]; then corepack pnpm install --offline --ignore-scripts; elif [ -f yarn.lock ]; then corepack yarn install --offline --ignore-scripts; fi && npm run build";
+    resources = ["--cpus", "1", "--memory", "1024m", "--memory-swap", "1024m", "--pids-limit", "128", "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=128m"];
   }
-  if (!manifest.scripts?.build) {
-    throw new Error("No package.json build script was found. Source generation succeeded, but no build was run.");
-  }
-
-  const image = process.env.APPFORGE_SANDBOX_IMAGE || "node:22-alpine";
   const uid = typeof process.getuid === "function" ? process.getuid() : 1000;
   const gid = typeof process.getgid === "function" ? process.getgid() : 1000;
-  const command = "if [ -f package-lock.json ]; then npm ci --offline --ignore-scripts; elif [ -f pnpm-lock.yaml ]; then corepack pnpm install --offline --ignore-scripts; elif [ -f yarn.lock ]; then corepack yarn install --offline --ignore-scripts; fi && npm run build";
+
   const cidFile = join(tmpdir(), `appforge-${randomUUID()}.cid`);
   const args = [
     "run", "--rm", "--cidfile", cidFile, "--network", "none",
-    "--cpus", "1", "--memory", "1024m", "--memory-swap", "1024m",
-    "--pids-limit", "128", "--security-opt", "no-new-privileges",
+    ...resources,
+    "--security-opt", "no-new-privileges",
     "--cap-drop", "ALL", "--read-only",
     "--tmpfs", "/tmp:rw,nosuid,nodev,noexec,size=128m",
     "--user", `${uid}:${gid}`,
@@ -91,7 +146,7 @@ export async function runSandboxedBuild(projectRoot: string, signal?: AbortSigna
       settled = true;
       if (signal?.aborted) reject(new Error("Sandbox build cancelled."));
       else if (code !== 0) reject(new Error(`Sandbox build failed (exit code ${code}).\n${output}`));
-      else resolvePromise({ command: "docker run (isolated npm run build)", output });
+      else resolvePromise({ command: `docker run (isolated ${target} build)`, output });
     });
   });
 }
