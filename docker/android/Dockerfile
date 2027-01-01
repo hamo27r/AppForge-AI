@@ -17,7 +17,7 @@ RUN apt-get update \
     && rm -rf /tmp/android-command-line-tools /tmp/android-command-line-tools.zip
 
 RUN yes | sdkmanager --licenses >/dev/null \
-    && sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+    && sdkmanager "platform-tools" "platforms;android-35" "build-tools;34.0.0" "build-tools;35.0.0"
 
 COPY smoke /opt/appforge-android-smoke
 RUN cd /opt/appforge-android-smoke \
