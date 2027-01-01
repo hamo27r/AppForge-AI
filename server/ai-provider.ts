@@ -96,7 +96,7 @@ export async function createProjectPlan(prompt: string, projectContext?: Project
   ] : [];
   const context = projectContext
     ? ["Preserve the existing project identity, architecture, stack and conventions.", ...androidContract, JSON.stringify(projectContext)].join("\n")
-    : ["Choose a suitable, simple stack for the request.", ...androidContract].join("\\n");
+    : ["Choose a suitable, simple stack for the request.", ...androidContract].join("\n");
   const plan = await askAgent<ImplementationPlan>(
     baseUrl, apiKey, model, "Planner",
     "Create a concise implementation plan. Return {steps: string[], risks: string[]}. Do not write code. Limit to 12 steps.",
