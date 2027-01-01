@@ -2,60 +2,59 @@
 
 **AI-Powered Universal App Builder**
 
-AppForge-AI is an extensible, multi-platform development environment designed to help people create, edit, test, debug, and package software with AI assistance and direct control over the source code.
+AppForge-AI is an extensible development workspace for planning, creating, editing, testing, debugging and packaging software with AI assistance and direct source-code control.
 
 ## Product direction
-
-AppForge-AI aims to support:
 
 - Android and iOS applications
 - Responsive websites and web applications
 - Desktop applications
 - AI-powered tools and agents
+- Three interchangeable workflows: build by conversation, guided build and manual code control
+- Multiple model providers with user selection and task-based routing
 
-Users can switch between three workflows at any time:
+## Current foundation
 
-1. **Build by conversation** — describe an outcome and let the platform plan and implement it.
-2. **Guided build** — work through implementation steps with explanations and checkpoints.
-3. **Manual mode** — edit project files and code directly with full control.
+- React + TypeScript + Vite workspace shell.
+- Workspace navigation for projects, AI builder, code studio and background activity.
+- Initial dark workshop visual system documented in [DESIGN.md](./DESIGN.md).
+- Persistent server-side job queue stored under `.appforge/jobs.json`.
+- Background worker currently processes requests into durable project-brief artifacts under `generated/`.
+- The worker is a foundation only: AI code generation, isolated build sandboxes and real platform packaging are not yet connected.
 
-## AI model orchestration
+## Run locally
 
-The platform is designed for multiple model providers, with:
+Requirements: Node.js 20+ and npm.
 
-- User-selectable models
-- Task-based automatic model routing
-- Extensible provider adapters
-- Clear reporting of model capabilities and configuration
-- Secure handling of credentials outside source control
+```bash
+npm install
+npm run dev
+```
 
-Provider integrations will be added behind a common interface. No provider is assumed to be configured until its integration and credentials are supplied.
+In a second terminal, start the background worker API:
 
-## Core engineering principles
+```bash
+npm run dev:server
+```
 
-- Real project files and reproducible builds, not mock previews.
-- Explicit visibility into generated changes.
-- Safe, reviewable file operations.
-- Build, test, and diagnostic feedback as first-class workflows.
-- Modular architecture so platforms and model providers can be added independently.
-- Secrets must never be committed to the repository.
-- No claim of a successful build without an actual build result.
+The Vite workspace runs on its normal development port. The worker API listens on `http://127.0.0.1:4174`.
 
-## Initial development milestones
+## Background execution model
 
-1. Repository foundation, product specification, and architecture.
-2. App shell and workspace navigation.
-3. Project creation and file explorer.
-4. Code editor and change review.
-5. AI conversation and guided implementation workflows.
-6. Model-provider abstraction and routing.
-7. Build, test, and diagnostics pipeline.
-8. Platform-specific export and packaging workflows.
+The worker is a separate server process, so a queued task can continue after the browser tab is closed as long as the host machine/server and worker process remain online. Jobs are persisted and interrupted running jobs are returned to the queue after a worker restart. This is not yet a hosted always-on service.
 
-## Repository status
+## Next milestones
 
-This repository is at the foundation stage. Features listed above describe the product direction; they are not claims that those features are already implemented.
+1. Connect the UI to the persistent job API and expose job history and results.
+2. Add secure model-provider adapters and streaming generation.
+3. Create isolated project workspaces and reviewable file diffs.
+4. Add sandboxed build/test workers, logs, retries, cancellation and resource limits.
+5. Add Git integration, artifact exports and platform-specific build pipelines.
+6. Add authentication, encrypted provider credentials, project sync and hosted workers.
 
-## License
+## Security
 
-A license will be selected before public distribution. Until then, all rights are reserved by the repository owner.
+- Never commit API keys, tokens, passwords or signing credentials.
+- Do not execute generated project code on the API server.
+- Build and test untrusted project code only in isolated, resource-limited workers.
+- Require explicit review before applying destructive file changes.
