@@ -5,6 +5,7 @@ import { dirname, join, relative, resolve, sep } from "node:path";
 import { randomUUID } from "node:crypto";
 import { createProjectPlan, generateProjectFiles, getAiProviderMetrics, getAiProviderStatus, type ImplementationPlan } from "./ai-provider.ts";
 import { runSandboxedBuild } from "./sandbox.ts";
+import { atomicWriteJson } from "./atomic-store.ts";
 
 type JobStatus = "queued" | "running" | "paused" | "awaiting_approval" | "completed" | "failed" | "cancelled" | "rejected";
 type JobArtifact = { name: string; path: string };
@@ -54,12 +55,10 @@ function log(job: Job, message: string) {
   job.updatedAt = new Date().toISOString();
 }
 async function persistJobs() {
-  await mkdir(dataDir, { recursive: true });
-  await writeFile(jobsFile, JSON.stringify(jobs, null, 2), "utf8");
+  await atomicWriteJson(jobsFile, jobs);
 }
 async function persistProjects() {
-  await mkdir(dataDir, { recursive: true });
-  await writeFile(projectsFile, JSON.stringify(projects, null, 2), "utf8");
+  await atomicWriteJson(projectsFile, projects);
 }
 async function load() {
   try {
