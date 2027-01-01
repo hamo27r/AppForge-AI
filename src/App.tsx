@@ -9,6 +9,7 @@ import {
 type Job = { id: string; rawId: string; name: string; detail: string; status: "Running" | "Queued" | "Paused" | "Completed" | "Failed" | "Cancelled"; progress: number; logs: string[]; attempts: number; projectId?: string };
 type ApiJob = { id: string; prompt: string; status: "queued" | "running" | "paused" | "completed" | "failed" | "cancelled"; resultPath?: string; error?: string; logs?: string[]; attempts?: number; projectId?: string };
 type Project = { id: string; name: string; platform: string; createdAt: string; updatedAt: string };
+type ProjectMemory = { summary: string; platform: string; stack: string[]; conventions: string[]; decisions: string[]; knownIssues: string[]; updatedAt?: string };
 const API = "http://127.0.0.1:4174";
 function toJob(job: ApiJob): Job {
   return { id: job.id.slice(0, 8).toUpperCase(), rawId: job.id, name: "Project build request", detail: job.error || job.resultPath || job.prompt, status: job.status === "queued" ? "Queued" : job.status === "running" ? "Running" : job.status === "paused" ? "Paused" : job.status === "completed" ? "Completed" : job.status === "cancelled" ? "Cancelled" : "Failed", progress: job.status === "completed" ? 100 : job.status === "running" ? 55 : 0, logs: job.logs || [], attempts: job.attempts || 0, projectId: job.projectId };
@@ -31,6 +32,8 @@ function App() {
   const [files, setFiles] = useState<string[]>([]);
   const [selectedFile, setSelectedFile] = useState("README.md");
   const [fileContent, setFileContent] = useState("");
+  const [projectMemory, setProjectMemory] = useState<ProjectMemory>({ summary: "", platform: "", stack: [], conventions: [], decisions: [], knownIssues: [] });
+  const [memorySaving, setMemorySaving] = useState(false);
   const [saving, setSaving] = useState(false);
   const [providerReady, setProviderReady] = useState(false);
   const [showJobs, setShowJobs] = useState(true);
@@ -87,6 +90,10 @@ function App() {
       if (!response.ok) throw new Error(data.error || "Could not load project files");
       setSelectedProject(project);
       setFiles(data.files);
+      const memoryResponse = await fetch(`${API}/api/projects/${project.id}/memory`);
+      const memoryData = await memoryResponse.json();
+      if (!memoryResponse.ok) throw new Error(memoryData.error || "Could not load project memory");
+      setProjectMemory(memoryData.memory || { summary: "", platform: project.platform, stack: [], conventions: [], decisions: [], knownIssues: [] });
       const first = data.files[0] || "README.md";
       setSelectedFile(first);
       await loadProjectFile(project, first);
@@ -129,6 +136,22 @@ function App() {
       setShowJobs(true);
       setNotice("Build queued. The isolated worker will run it in the background and record its logs.");
     } catch (error) { setNotice(error instanceof Error ? error.message : "Could not queue build"); }
+  }
+
+  async function saveProjectMemory() {
+    if (!selectedProject) return;
+    setMemorySaving(true);
+    try {
+      const response = await fetch(`${API}/api/projects/${selectedProject.id}/memory`, {
+        method: "PUT", headers: { "content-type": "application/json" },
+        body: JSON.stringify(projectMemory)
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || "Could not save project memory");
+      setProjectMemory(data.memory);
+      setNotice("Project memory saved. It is stored separately for this project.");
+    } catch (error) { setNotice(error instanceof Error ? error.message : "Could not save project memory"); }
+    finally { setMemorySaving(false); }
   }
 
   async function saveProjectFile() {
@@ -202,7 +225,7 @@ function App() {
 
           {active === "My projects" && <section className="workspace-panel"><div className="workspace-panel-head"><div><span className="eyebrow">YOUR WORKSPACE</span><h2>My projects</h2><p>Each project gets its own persistent file workspace.</p></div><button className="build-button" onClick={createProject}><Plus size={15}/> Create project</button></div>{projects.length ? <div className="project-grid">{projects.map(project => <button className="project-tile" key={project.id} onClick={() => void openProject(project)}><span className="project-tile-icon"><Folder size={19}/></span><b>{project.name}</b><small>{project.platform}</small><span className="project-open">Open workspace <ArrowUpRight size={13}/></span></button>)}</div> : <div className="empty-state"><Folder size={24}/><b>No projects yet</b><span>Create a project to get a file workspace and start editing.</span></div>}</section>}
 
-          {active === "Code studio" && <section className="workspace-panel"><div className="workspace-panel-head"><div><span className="eyebrow">SOURCE CONTROL</span><h2>Code studio</h2><p>{selectedProject ? selectedProject.name : "Choose a project to browse and edit its files."}</p></div>{selectedProject && <><button className="build-button" onClick={queueProjectBuild}><Play size={15}/> Build project</button><button className="build-button" onClick={saveProjectFile} disabled={saving}><Save size={15}/>{saving ? "Saving…" : "Save file"}</button></>}</div>{selectedProject ? <div className="editor-layout"><aside className="file-list"><div className="file-list-head"><b>FILES</b><button onClick={createProjectFile} aria-label="Create file"><Plus size={14}/></button></div>{files.map(file => <button key={file} className={file === selectedFile ? "file-item selected" : "file-item"} onClick={() => void loadProjectFile(selectedProject,file)}><FileCode2 size={14}/>{file}</button>)}</aside><div className="editor-main"><div className="editor-toolbar"><span><span className="editor-live-dot"/> {selectedFile}</span><span>TEXT EDITOR</span></div><textarea className="code-editor" aria-label={`Contents of ${selectedFile}`} spellCheck={false} value={fileContent} onChange={event => setFileContent(event.target.value)}/></div></div> : <div className="empty-state"><Code2 size={24}/><b>No project selected</b><span>Open a project from My projects to edit its files.</span><button className="text-action" onClick={() => setActive("My projects")}>Browse projects <ArrowUpRight size={14}/></button></div>}</section>}
+          {active === "Code studio" && <section className="workspace-panel"><div className="workspace-panel-head"><div><span className="eyebrow">SOURCE CONTROL</span><h2>Code studio</h2><p>{selectedProject ? selectedProject.name : "Choose a project to browse and edit its files."}</p></div>{selectedProject && <><button className="build-button" onClick={queueProjectBuild}><Play size={15}/> Build project</button><button className="build-button" onClick={saveProjectFile} disabled={saving}><Save size={15}/>{saving ? "Saving…" : "Save file"}</button></>}</div>{selectedProject ? <div className="editor-layout"><aside className="file-list"><div className="file-list-head"><b>FILES</b><button onClick={createProjectFile} aria-label="Create file"><Plus size={14}/></button></div>{files.map(file => <button key={file} className={file === selectedFile ? "file-item selected" : "file-item"} onClick={() => void loadProjectFile(selectedProject,file)}><FileCode2 size={14}/>{file}</button>)}</aside><div className="editor-main"><div className="editor-toolbar"><span><span className="editor-live-dot"/> {selectedFile}</span><span>TEXT EDITOR</span></div><textarea className="code-editor" aria-label={`Contents of ${selectedFile}`} spellCheck={false} value={fileContent} onChange={event => setFileContent(event.target.value)}/></div></div><section className="memory-panel"><div className="memory-head"><div><span className="eyebrow">PROJECT CONTEXT</span><h3>Project memory</h3><p>Keep decisions and conventions available between build sessions.</p></div><button className="build-button" onClick={saveProjectMemory} disabled={memorySaving}><Save size={14}/>{memorySaving ? "Saving…" : "Save memory"}</button></div><label>Project summary<textarea value={projectMemory.summary} onChange={event => setProjectMemory(current => ({ ...current, summary: event.target.value }))} placeholder="What is this project, who is it for, and what should it do?" rows={3}/></label><div className="memory-fields"><label>Platform<input value={projectMemory.platform} onChange={event => setProjectMemory(current => ({ ...current, platform: event.target.value }))} placeholder="Web, Android, iOS…"/></label><label>Technology stack<textarea value={projectMemory.stack.join("\n")} onChange={event => setProjectMemory(current => ({ ...current, stack: event.target.value.split("\n").map(item => item.trim()).filter(Boolean) }))} placeholder="One item per line" rows={3}/></label><label>Conventions<textarea value={projectMemory.conventions.join("\n")} onChange={event => setProjectMemory(current => ({ ...current, conventions: event.target.value.split("\n").map(item => item.trim()).filter(Boolean) }))} placeholder="One rule per line" rows={3}/></label><label>Key decisions<textarea value={projectMemory.decisions.join("\n")} onChange={event => setProjectMemory(current => ({ ...current, decisions: event.target.value.split("\n").map(item => item.trim()).filter(Boolean) }))} placeholder="One decision per line" rows={3}/></label><label>Known issues<textarea value={projectMemory.knownIssues.join("\n")} onChange={event => setProjectMemory(current => ({ ...current, knownIssues: event.target.value.split("\n").map(item => item.trim()).filter(Boolean) }))} placeholder="One issue per line" rows={3}/></label></div>{projectMemory.updatedAt && <small className="memory-updated">Last saved: {new Date(projectMemory.updatedAt).toLocaleString()}</small>}</section></div> : <div className="empty-state"><Code2 size={24}/><b>No project selected</b><span>Open a project from My projects to edit its files.</span><button className="text-action" onClick={() => setActive("My projects")}>Browse projects <ArrowUpRight size={14}/></button></div>}</section>}
 
                     <div className="section-title"><div><span className="eyebrow">CONTROL CENTER</span><h2>Your build environment</h2></div><button className="text-action" onClick={() => setShowJobs(v => !v)}>{showJobs ? "Hide activity" : "Show activity"} <ArrowUpRight size={14}/></button></div>
           <section className="feature-grid">
