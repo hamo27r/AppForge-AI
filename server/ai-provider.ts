@@ -60,7 +60,7 @@ type AgentRole = "Planner" | "Implementer" | "Reviewer" | "Repair";
 function getAgentConfig(role: AgentRole) {
   const prefix = `APPFORGE_AI_${role.toUpperCase()}`;
   const config = {
-    baseUrl: (process.env[`${prefix}_BASE_URL`] || process.env.APPFORGE_AI_BASE_URL || "https://api.openai.com/v1").replace(/\\/+$/, ""),
+    baseUrl: (process.env[`${prefix}_BASE_URL`] || process.env.APPFORGE_AI_BASE_URL || "https://api.openai.com/v1").replace(/\/+$/, ""),
     apiKey: process.env[`${prefix}_API_KEY`] || process.env.APPFORGE_AI_API_KEY,
     model: process.env[`${prefix}_MODEL`] || process.env.APPFORGE_AI_MODEL
   };
