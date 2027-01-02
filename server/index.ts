@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { createProjectPlan, generateProjectFiles, getAiProviderMetrics, getAiProviderStatus, type ImplementationPlan } from "./ai-provider.ts";
 import { runSandboxedBuild } from "./sandbox.ts";
 import { atomicWriteJson } from "./atomic-store.ts";
+import { recoverInterruptedJobs } from "./job-state.ts";
 
 type JobStatus = "queued" | "running" | "paused" | "awaiting_approval" | "completed" | "failed" | "cancelled" | "rejected";
 type JobArtifact = { name: string; path: string };
@@ -63,13 +64,7 @@ async function persistProjects() {
 async function load() {
   try {
     jobs = JSON.parse(await readFile(jobsFile, "utf8")) as Job[];
-    jobs = jobs.map(job => {
-      const recovered = job.status === "running" ? { ...job, status: "queued" as const } : job;
-      recovered.attempts ??= 0;
-      recovered.logs ??= [];
-      if (job.status === "running") log(recovered, "Worker restarted; job returned to the queue for recovery.");
-      return recovered;
-    });
+    jobs = recoverInterruptedJobs(jobs, log);
   } catch { jobs = []; }
   try { projects = JSON.parse(await readFile(projectsFile, "utf8")) as Project[]; }
   catch { projects = []; }
@@ -316,6 +311,10 @@ async function runWorker() {
         log(job, `Recovery checkpoint saved: ${job.checkpointPath}`);
         await persistJobs();
         for (const file of files) {
+          if (job.status !== "running") {
+            log(job, `File application stopped because the job is now ${job.status}.`);
+            break;
+          }
           const normalized = file.path.replace(/\\/g, "/");
           const segments = normalized.split("/");
           if (!normalized || normalized.startsWith("/") || segments.some(part => !part || part === "." || part === ".." || part.startsWith("."))) {
@@ -327,13 +326,17 @@ async function runWorker() {
           log(job, `Created ${normalized}`);
           await persistJobs();
         }
-        project.updatedAt = new Date().toISOString();
-        if (!targetProject) projects.unshift(project);
-        await persistProjects();
-        job.projectId = project.id;
-        job.resultPath = `workspace/${project.id}/`;
-        job.status = "completed";
-        log(job, `AI generated ${files.length} project files in ${targetProject ? "the existing project" : "a new project"}. No generated code was executed.`);
+        if (job.status === "running") {
+          project.updatedAt = new Date().toISOString();
+          if (!targetProject) projects.unshift(project);
+          await persistProjects();
+          job.projectId = project.id;
+          job.resultPath = `workspace/${project.id}/`;
+          job.status = "completed";
+          log(job, `AI generated ${files.length} project files in ${targetProject ? "the existing project" : "a new project"}. No generated code was executed.`);
+        } else {
+          log(job, `Job state changed to ${job.status}; generated files were not marked as a successful completion.`);
+        }
       } catch (error) {
         if (job.status === "running") {
           job.status = "failed";
