@@ -7,7 +7,7 @@ import { createProjectPlan, generateProjectFiles, getAiProviderMetrics, getAiPro
 import { runSandboxedBuild } from "./sandbox.ts";
 import { atomicWriteJson } from "./atomic-store.ts";
 import { recoverInterruptedJobs } from "./job-state.ts";
-import { getJobActionTransition } from "./job-lifecycle.ts";
+import { getJobActionTransition, resolveWorkerFinalStatus } from "./job-lifecycle.ts";
 
 type JobStatus = "queued" | "running" | "paused" | "awaiting_approval" | "completed" | "failed" | "cancelled" | "rejected";
 type JobArtifact = { name: string; path: string };
@@ -272,10 +272,11 @@ async function runWorker() {
             if (job.artifacts.length === 0) throw new Error("Android Gradle build returned success but no APK was found under the project workspace.");
             log(job, `Captured ${job.artifacts.length} APK artifact(s) for download.`);
           }
-          if (job.status !== "running") {
-            log(job, `Build finished after job state changed to ${job.status}; result was not marked successful.`);
+          const finalStatus = resolveWorkerFinalStatus(job.status, "completed");
+          if (finalStatus !== "completed") {
+            log(job, `Build finished after job state changed to ${finalStatus}; result was not marked successful.`);
           } else {
-            job.status = "completed";
+            job.status = finalStatus;
             log(job, `Sandbox build passed. ${result.command}`);
             if (result.output) log(job, result.output.slice(-3000));
           }
@@ -327,7 +328,7 @@ async function runWorker() {
           log(job, `Created ${normalized}`);
           await persistJobs();
         }
-        if (job.status === "running") {
+        if (resolveWorkerFinalStatus(job.status, "completed") === "completed") {
           project.updatedAt = new Date().toISOString();
           if (!targetProject) projects.unshift(project);
           await persistProjects();
@@ -339,7 +340,7 @@ async function runWorker() {
           log(job, `Job state changed to ${job.status}; generated files were not marked as a successful completion.`);
         }
       } catch (error) {
-        if (job.status === "running") {
+        if (resolveWorkerFinalStatus(job.status, "failed") === "failed") {
           job.status = "failed";
           job.error = error instanceof Error ? error.message : "Unknown worker error";
           log(job, `Job failed: ${job.error}`);
