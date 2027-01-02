@@ -14,3 +14,8 @@ export function getJobActionTransition(status: JobLifecycleStatus, action: JobLi
   if (action === "resume" || action === "retry") return "queued";
   return "cancelled";
 }
+
+/** Only a currently running worker may publish a terminal outcome. */
+export function resolveWorkerFinalStatus(current: JobLifecycleStatus, outcome: "completed" | "failed"): JobLifecycleStatus {
+  return current === "running" ? outcome : current;
+}
