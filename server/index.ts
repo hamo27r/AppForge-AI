@@ -64,7 +64,7 @@ async function persistProjects() {
 async function load() {
   try {
     jobs = JSON.parse(await readFile(jobsFile, "utf8")) as Job[];
-    jobs = recoverInterruptedJobs(jobs, log);
+    jobs = recoverInterruptedJobs(jobs);
   } catch { jobs = []; }
   try { projects = JSON.parse(await readFile(projectsFile, "utf8")) as Project[]; }
   catch { projects = []; }
