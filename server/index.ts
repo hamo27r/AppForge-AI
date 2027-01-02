@@ -7,6 +7,7 @@ import { createProjectPlan, generateProjectFiles, getAiProviderMetrics, getAiPro
 import { runSandboxedBuild } from "./sandbox.ts";
 import { atomicWriteJson } from "./atomic-store.ts";
 import { recoverInterruptedJobs } from "./job-state.ts";
+import { getJobActionTransition } from "./job-lifecycle.ts";
 
 type JobStatus = "queued" | "running" | "paused" | "awaiting_approval" | "completed" | "failed" | "cancelled" | "rejected";
 type JobArtifact = { name: string; path: string };
@@ -467,12 +468,12 @@ const server = createServer(async (req, res) => {
   if (jobAction && req.method === "POST") {
     const job = jobs.find(item => item.id === jobAction[1]);
     if (!job) return send(res, 404, { error: "Job not found" });
-    const action = jobAction[2];
-    const allowed: Record<string, JobStatus[]> = { pause: ["queued", "running"], resume: ["paused"], cancel: ["queued", "running", "paused", "awaiting_approval"], retry: ["failed", "cancelled"] };
-    if (!allowed[action].includes(job.status)) return send(res, 409, { error: `Cannot ${action} a ${job.status} job.` });
-    if (action === "pause") { job.status = "paused"; activeControllers.get(job.id)?.abort(); }
-    if (action === "resume" || action === "retry") { job.status = "queued"; job.error = undefined; job.resultPath = undefined; if (action === "retry") job.artifacts = undefined; }
-    if (action === "cancel") { job.status = "cancelled"; activeControllers.get(job.id)?.abort(); }
+    const action = jobAction[2] as "pause" | "resume" | "cancel" | "retry";
+    const nextStatus = getJobActionTransition(job.status, action);
+    if (!nextStatus) return send(res, 409, { error: `Cannot ${action} a ${job.status} job.` });
+    job.status = nextStatus;
+    if (action === "pause" || action === "cancel") activeControllers.get(job.id)?.abort();
+    if (action === "resume" || action === "retry") { job.error = undefined; job.resultPath = undefined; if (action === "retry") job.artifacts = undefined; }
     log(job, `Job ${action} requested.`);
     await persistJobs();
     if (job.status === "queued") void runWorker();
